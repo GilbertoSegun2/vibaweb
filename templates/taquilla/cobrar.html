@@ -32,7 +32,7 @@
         </div>
     </div>
 
-    <form method="post" action="{% url 'core:taquilla_cobrar' viaje.id %}?destino={{ parada_destino.oficina.id }}&origen={{ parada_origen.oficina.id }}" id="form-cobro">
+    <form method="post" action="{% url 'core:taquilla_cobrar' viaje.id %}?destino={{ parada_destino.oficina.id }}&origen={{ parada_origen.oficina.id }}" id="form-cobro" onsubmit="if (typeof mostrarCarga === 'function') mostrarCarga('Procesando cobro...', 'Emitiendo boletos y registrando pagos. Por favor, espere.');">
         {% csrf_token %}
         <input type="hidden" name="destino" value="{{ parada_destino.oficina.id }}">
         <input type="hidden" name="origen" value="{{ parada_origen.oficina.id }}">
@@ -112,6 +112,28 @@
             </div>
         </div>
         {% endfor %}
+        
+        <!-- FACTURACIÓN A NOMBRE DE EMPRESA (OPCIONAL, UNA VEZ POR VENTA) -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="a_nombre_empresa" id="a_nombre_empresa" value="1" onchange="toggleCamposEmpresa()">
+                    <label class="form-check-label fw-bold" for="a_nombre_empresa">
+                        <i class="bi bi-building"></i> Si desea que los boletos salgan a nombre de una empresa
+                    </label>
+                </div>
+                <div id="campos-empresa-box" class="row g-2 mt-2" style="display: none;">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">RIF de la empresa</label>
+                        <input type="text" name="empresa_rif" id="empresa_rif" class="form-control" maxlength="25" placeholder="Ej: J-12345678-9">
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label small fw-bold">Nombre de la empresa</label>
+                        <input type="text" name="empresa_nombre" id="empresa_nombre" class="form-control" maxlength="150" placeholder="Razón social / Nombre de la empresa">
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <!-- ⭐ SELECTOR DE PISTERO -->
         <div class="card shadow-sm mb-4">
@@ -468,7 +490,35 @@
         pagos.splice(index, 1);
         actualizarTablaPagos();
     }
+    
+    function toggleCamposEmpresa() {
+        const chk = document.getElementById('a_nombre_empresa');
+        const box = document.getElementById('campos-empresa-box');
+        const rif = document.getElementById('empresa_rif');
+        const nom = document.getElementById('empresa_nombre');
+        const activo = chk && chk.checked;
+        if (box) box.style.display = activo ? 'flex' : 'none';
+        if (rif) rif.required = activo;
+        if (nom) nom.required = activo;
+    }
 
-    document.addEventListener('DOMContentLoaded', function() { actualizarTotal(); });
+    document.addEventListener('DOMContentLoaded', function() {
+        actualizarTotal();
+
+        const formCobro = document.getElementById('form-cobro');
+        if (formCobro) {
+            formCobro.addEventListener('submit', function() {
+                if (typeof mostrarCarga === 'function') {
+                    mostrarCarga('Procesando cobro...', 'Emitiendo boletos y registrando pagos. Por favor, espere.');
+                }
+                const btnConfirmar = document.getElementById('btn_confirmar');
+                if (btnConfirmar) {
+                    setTimeout(() => {
+                        btnConfirmar.disabled = true;
+                    }, 50);
+                }
+            });
+        }
+    });
 </script>
 {% endblock %}

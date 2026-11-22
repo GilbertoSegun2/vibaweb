@@ -66,6 +66,17 @@
                         </div>
                         <small id="aviso-porcentaje-modificado" class="text-danger fw-bold" style="display: none;">⚠️ Modificado del estándar ({{ porcentaje_empresa }}%)</small>
                     </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold text-info">Tasa BCV del Día (Editable)</label>
+                        <div class="input-group">
+                            <span class="input-group-text">Bs.</span>
+                            <input type="text" inputmode="decimal" name="tasa_bcv" id="tasa_bcv"
+                                   class="form-control text-end fw-bold"
+                                   value="{{ tasa_bcv|floatformat:2 }}"
+                                   oninput="actualizarTasaBcvManual()">
+                        </div>
+                        <small class="text-muted">Se guardará en el registro de esta liquidación.</small>
+                    </div>
                 </div>
             </div>
         </div>
@@ -231,7 +242,19 @@
 </div>
 
 <script>
-    const tasaBcv = parseFloat("{{ tasa_bcv|default:0 }}".replace(',', '.')) || 0;
+    let tasaBcv = parseFloat("{{ tasa_bcv|default:0 }}".replace(',', '.')) || 0;
+
+    function actualizarTasaBcvManual() {
+        const inp = document.getElementById('tasa_bcv');
+        if (!inp) return;
+        const val = parseFloat(inp.value.replace(',', '.'));
+        tasaBcv = (!isNaN(val) && val >= 0) ? val : 0;
+
+        const totalBrutoStr = document.getElementById('resumen-bruto').value.replace('$', '').trim();
+        const totalBruto = parseFloat(totalBrutoStr) || 0;
+        document.getElementById('resumen-bruto-bs').value = `Bs. ${(totalBruto * tasaBcv).toFixed(2)}`;
+        recalcularTotal();
+    }
 
     // Listas independientes ordenadas por frecuencia de uso
     const gastosAntesDisponibles = [
@@ -262,6 +285,15 @@
                     document.getElementById('porcentaje_empresa').value = parseFloat(data.porcentaje_empresa).toFixed(2);
                     verificarCambioPorcentaje();
                 }
+                
+                if (data.tasa_bcv !== null && data.tasa_bcv !== undefined) {
+                    const inpTasa = document.getElementById('tasa_bcv');
+                    if (inpTasa) {
+                        inpTasa.value = parseFloat(data.tasa_bcv).toFixed(2);
+                    }
+                    tasaBcv = parseFloat(data.tasa_bcv) || 0;
+                }
+                
                 const obsEl = document.getElementById('observacion');
                 if (obsEl && data.observacion !== undefined && data.observacion !== null) {
                     obsEl.value = data.observacion;

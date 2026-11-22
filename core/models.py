@@ -429,13 +429,17 @@ class Transaccion(models.Model):
     )
     # ---------------------------------------------    
     
-
     # Auditoría
     confirmada_por = models.ForeignKey(
         User, on_delete=models.PROTECT, null=True, blank=True,
         related_name='transacciones_confirmadas', verbose_name="Confirmada por"
     )
     observacion = models.CharField(max_length=200, blank=True, verbose_name="Observación")
+    
+    # Facturación a nombre de empresa (opcional, aplica al grupo de boletos de la transacción)
+    a_nombre_empresa = models.BooleanField(default=False, verbose_name="A nombre de empresa")
+    empresa_rif = models.CharField(max_length=25, blank=True, verbose_name="RIF de la empresa")
+    empresa_nombre = models.CharField(max_length=150, blank=True, verbose_name="Nombre de la empresa")
 
     class Meta:
         verbose_name = "Transacción"
@@ -925,6 +929,10 @@ class Liquidacion(models.Model):
     # ⭐ NUEVO CAMPO: Estado de la liquidación
     estado = models.CharField(max_length=10, choices=ESTADOS, default='activa', verbose_name="Estado")
     veces_impreso = models.PositiveIntegerField(default=0, verbose_name="Veces impreso")
+    # Tasa BCV aplicada al momento de liquidar (editable)
+    tasa_bcv = models.DecimalField(
+        max_digits=14, decimal_places=4, default=0, verbose_name="Tasa BCV"
+    )
     
     # Relaciones
     viaje = models.ForeignKey(Viaje, on_delete=models.PROTECT, verbose_name="Viaje")

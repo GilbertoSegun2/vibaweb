@@ -78,6 +78,28 @@
                 </div>
             {% endfor %}
             
+            <!-- FACTURACIÓN A NOMBRE DE EMPRESA (OPCIONAL) -->
+            <div class="card mb-3 shadow-sm">
+                <div class="card-body">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="a_nombre_empresa" id="id_a_nombre_empresa" value="1" onchange="toggleCamposEmpresaWeb()">
+                        <label class="form-check-label fw-bold" style="color: #003366;" for="id_a_nombre_empresa">
+                            <i class="bi bi-building"></i> Si desea que los boletos salgan a nombre de una empresa
+                        </label>
+                    </div>
+                    <div id="campos-empresa-web" class="row g-3 mt-1" style="display: none;">
+                        <div class="col-md-4">
+                            <label class="form-label">RIF de la empresa</label>
+                            <input type="text" name="empresa_rif" id="id_empresa_rif" class="form-control" maxlength="25" placeholder="Ej: J-12345678-9">
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label">Nombre de la empresa</label>
+                            <input type="text" name="empresa_nombre" id="id_empresa_nombre" class="form-control" maxlength="150" placeholder="Razón social / Nombre de la empresa">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
             <div class="text-center mt-4 mb-4">
                 <button type="submit" class="btn btn-primary btn-lg px-5" style="background-color: #003366; border-color: #003366;">
                     <i class="bi bi-arrow-right-circle"></i> Continuar al Pago
@@ -158,5 +180,25 @@
         // Enfocar el campo de cédula para que el cliente empiece a escribir
         if (inputCedula) inputCedula.focus();
     }
+    
+    function toggleCamposEmpresaWeb() {
+        const chk = document.getElementById('id_a_nombre_empresa');
+        const box = document.getElementById('campos-empresa-web');
+        const rif = document.getElementById('id_empresa_rif');
+        const nom = document.getElementById('id_empresa_nombre');
+        const activo = chk && chk.checked;
+        if (box) box.style.display = activo ? 'flex' : 'none';
+        if (rif) rif.required = activo;
+        if (nom) nom.required = activo;
+    }
 </script>
 {% endblock %}
+<!--
+```[cite: 17]
+-->
+
+
+<!--
+Una pequeña mejora adicional que puedes hacer en este archivo es llamar a `toggleCamposEmpresaWeb()` dentro de un `DOMContentLoaded` al final del `<script>`[cite: 17]. Así, si el usuario vuelve atrás desde el paso de pago y el navegador conserva marcado el checkbox, los campos de RIF y nombre de empresa se mostrarán automáticamente.
+-->
+

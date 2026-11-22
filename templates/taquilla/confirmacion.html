@@ -84,6 +84,18 @@
         {% endif %}
 
         <div style="padding: 15px;">
+            <!-- ⭐ DATOS DE LA EMPRESA (FACTURACIÓN) -->
+            {% if transaccion.a_nombre_empresa and transaccion.empresa_nombre %}
+            <div class="mb-3 p-2 rounded" style="background: #f0f4f8; border-left: 4px solid #003366;">
+                <div class="section-title" style="color: #003366; font-weight: bold;">Facturado a:</div>
+                <div class="fw-bold text-uppercase" style="font-size: 13px;">{{ transaccion.empresa_nombre }}</div>
+                {% if transaccion.empresa_rif %}
+                <div class="text-small">RIF: {{ transaccion.empresa_rif }}</div>
+                {% endif %}
+            </div>
+            <div class="separator-dashed"></div>
+            {% endif %}
+            <!-- FIN DATOS DE LA EMPRESA -->
             <!-- DATOS DEL PASAJERO -->
             <div class="mb-2">
                 <div class="section-title">Pasajero</div>

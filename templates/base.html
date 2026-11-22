@@ -96,34 +96,40 @@
             <div class="collapse navbar-collapse" id="menuPrincipal">
                 <ul class="navbar-nav ms-auto align-items-center">
                     <!-- ================= ENLACES DE NAVEGACIÓN ================= -->
+
                     <li class="nav-item">
-                        <a class="nav-link" href="{% if user.is_authenticated and user.usuarioempresa and user.usuarioempresa.activo %}{% url 'core:taquilla_inicio' %}{% else %}/{% endif %}">
+                        <a class="nav-link text-nowrap" href="{% if user.is_authenticated and user.usuarioempresa and user.usuarioempresa.activo %}{% url 'core:taquilla_inicio' %}{% else %}/{% endif %}">
                             Inicio
                         </a>
                     </li>
 
                     {% if user.is_authenticated and user.usuarioempresa and user.usuarioempresa.activo %}
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'core:taquilla_liquidar' %}">
-                                <i class="bi bi-cash-stack"></i> Liquidar
+                        <li class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle text-nowrap" href="#" id="menuTaquillaDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                <i class="bi bi-shop"></i> Taquilla
                             </a>
+                            <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="menuTaquillaDropdown">
+                                <li>
+                                    <a class="dropdown-item" href="{% url 'core:taquilla_liquidar' %}">
+                                        <i class="bi bi-cash-stack me-1"></i> Liquidar
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item" href="{% url 'core:taquilla_tickets_maleta' %}">
+                                        <i class="bi bi-suitcase-lg me-1"></i> Tickets de Maleta
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item" href="{% url 'core:taquilla_consultar_boleto' %}">
+                                        <i class="bi bi-search me-1"></i> Consultar Boleto
+                                    </a>
+                                </li>
+                                {% if user.usuarioempresa.rol == 'admin_oficina' or user.is_superuser %}
+                                    <li><hr class="dropdown-divider"></li>
+                                    <!-- Espacio reservado para futuras opciones de gerencia de oficina -->
+                                {% endif %}
+                            </ul>
                         </li>
-
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'core:taquilla_tickets_maleta' %}">
-                                <i class="bi bi-suitcase-lg"></i> Tickets de Maleta
-                            </a>
-                        </li>
-
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'core:taquilla_consultar_boleto' %}">
-                                <i class="bi bi-search"></i> Consultar Boleto
-                            </a>
-                        </li>
-
-                        {% if user.usuarioempresa.rol == 'admin_oficina' or user.is_superuser %}
-                            <!-- Espacio reservado para futuras opciones de gerencia de oficina (ej. Crear salidas / Reportes) -->
-                        {% endif %}
                     {% endif %}
 
                     <li class="nav-item">
@@ -169,17 +175,17 @@
                                 Iniciar Sesión
                             </a>
                         </li>
-
-                        <li class="nav-item d-none d-flex align-items-center" id="btn-instalar-pwa-li">
-                            <a class="nav-link rounded-pill px-3 py-1 fw-bold d-flex align-items-center gap-2"
-                               href="#" id="btn-instalar-pwa"
-                               style="font-size: 0.85rem; color: #333333; background-color: #ffffff; border: none; transition: all 0.3s ease;"
-                               onmouseover="this.style.backgroundColor='#f8f9fa';"
-                               onmouseout="this.style.backgroundColor='#ffffff';">
-                                <i class="bi bi-download"></i> Descargar app
-                            </a>
-                        </li>
                     {% endif %}
+                    <!-- ================= BOTÓN DESCARGAR APP (CLIENTES WEB Y TAQUILLEROS) ================= -->
+                    <li class="nav-item d-none align-items-center ms-lg-2" id="btn-instalar-pwa-li">
+                        <a class="nav-link rounded-pill px-3 py-1 fw-bold d-flex align-items-center gap-2"
+                           href="#" id="btn-instalar-pwa"
+                           style="font-size: 0.85rem; color: #333333; background-color: #ffffff; border: none; transition: all 0.3s ease;"
+                           onmouseover="this.style.backgroundColor='#f8f9fa';"
+                           onmouseout="this.style.backgroundColor='#ffffff';">
+                            <i class="bi bi-download"></i> Descargar app
+                        </a>
+                    </li>
                 </ul>
             </div>
         </div>
@@ -451,47 +457,55 @@
         let promptDiferido = null;
         const botonLi = document.getElementById('btn-instalar-pwa-li');
         const boton = document.getElementById('btn-instalar-pwa');
-        
+
+        function mostrarBotonDescarga() {
+            if (!botonLi) return;
+            botonLi.classList.remove('d-none');
+            botonLi.style.display = 'flex';
+        }
+
+        function ocultarBotonDescarga() {
+            if (!botonLi) return;
+            botonLi.classList.add('d-none');
+            botonLi.style.display = 'none';
+        }
+
         const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-        
-        // ⭐ 1. VERIFICAR SI YA ESTÁ INSTALADA O FUE MARCADA ANTES EN ESTE DISPOSITIVO
+
+        // 1. VERIFICAR SI YA ESTÁ CORRIENDO COMO APP INSTALADA O MARCADA EN ESTE DISPOSITIVO
         const yaInstaladaStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
         const yaInstaladaLocalStorage = localStorage.getItem('viba_app_instalada') === 'true';
 
         if (yaInstaladaStandalone || yaInstaladaLocalStorage) {
-            // Ocultar de inmediato el botón del menú si ya está instalada
-            if (botonLi) botonLi.classList.add('d-none');
-            return; // Salir para no mostrar nada de instalación
+            ocultarBotonDescarga();
+            return;
         }
 
-        // Si es iOS y no está oculta, mostrar opciones de instalación manual
-        if (esIOS) {
-            if (botonLi) botonLi.classList.remove('d-none');
-        }
+        // 2. MOSTRAR BOTÓN EN DISPOSITIVOS NO INSTALADOS (incluye portátil/incógnito)
+        mostrarBotonDescarga();
 
-        // Capturar evento de instalación de Chrome / Android / Escritorio
+        // Capturar evento nativo de instalación cuando el navegador lo ofrezca
         window.addEventListener('beforeinstallprompt', function(e) {
             e.preventDefault();
             promptDiferido = e;
-            if (botonLi) botonLi.classList.remove('d-none');
+            mostrarBotonDescarga();
         });
 
         function instalarApp(e) {
             e.preventDefault();
             if (esIOS) {
-                alert('📱 Para instalar Viba-Web en tu iPhone:\n\n1. Toca el botón "Compartir" (el cuadro con la flecha hacia arriba).\n\n2. Desliza hacia abajo y selecciona "Añadir a pantalla de inicio".\n\n3. Toca "Añadir" en la superior derecha.');
+                alert('📱 Para instalar Viba-Web en tu iPhone o iPad:\n\n1. Toca el botón "Compartir" (el cuadro con la flecha hacia arriba).\n\n2. Desliza hacia abajo y selecciona "Añadir a pantalla de inicio".\n\n3. Toca "Añadir" en la esquina superior derecha.');
                 return;
             }
             if (!promptDiferido) {
-                alert('Para instalar la app, abre el menú de opciones de tu navegador (los tres puntos arriba a la derecha) y selecciona "Instalar aplicación" o "Añadir a la pantalla principal".');
+                alert('💻 Para instalar la app:\n\nAbre el menú del navegador (los tres puntos arriba a la derecha) y selecciona "Instalar Viba-Web", "Instalar aplicación" o "Guardar y compartir -> Instalar página como app".');
                 return;
             }
             promptDiferido.prompt();
             promptDiferido.userChoice.then(function(choiceResult) {
                 if (choiceResult.outcome === 'accepted') {
-                    // ⭐ Guardar en memoria del dispositivo que ya se instaló
                     localStorage.setItem('viba_app_instalada', 'true');
-                    if (botonLi) botonLi.classList.add('d-none');
+                    ocultarBotonDescarga();
                 }
                 promptDiferido = null;
             });
@@ -499,10 +513,9 @@
 
         if (boton) boton.addEventListener('click', instalarApp);
 
-        // Si el navegador dispara el evento de app instalada con éxito
         window.addEventListener('appinstalled', function() {
             localStorage.setItem('viba_app_instalada', 'true');
-            if (botonLi) botonLi.classList.add('d-none');
+            ocultarBotonDescarga();
         });
     });
     </script>

@@ -644,8 +644,10 @@ def pasajeros(request, viaje_id):
                 messages.warning(request, "Tu tiempo de reserva ha expirado. Selecciona de nuevo.")
                 return redirect('core:inicio')
             segundos_restantes = int((expira_en - timezone.now()).total_seconds())
-        except (ValueError, TypeError): segundos_restantes = minutos * 60
-    else: segundos_restantes = minutos * 60
+        except (ValueError, TypeError):
+            segundos_restantes = minutos * 60
+    else:
+        segundos_restantes = minutos * 60
     origen_id = request.session.get('busqueda_origen_id')
     destino_id = request.session.get('busqueda_destino_id')
     tarifa = None
@@ -662,14 +664,26 @@ def pasajeros(request, viaje_id):
     valor_seguro = obtener_parametro('100', default=0)
     asientos_sesion = request.session.get('asientos_seleccionados', [])
     if asientos_sesion:
-        asientos = Asiento.objects.filter(id__in=asientos_sesion, viaje=viaje, estado='reservado', reservado_por=request.user, reservado_hasta__gt=timezone.now()).order_by('numero')
+        asientos = Asiento.objects.filter(
+            id__in=asientos_sesion,
+            viaje=viaje,
+            estado='reservado',
+            reservado_por=request.user,
+            reservado_hasta__gt=timezone.now(),
+        ).order_by('numero')
     else:
-        asientos = Asiento.objects.filter(viaje=viaje, estado='reservado', reservado_por=request.user, reservado_hasta__gt=timezone.now()).order_by('numero')
+        asientos = Asiento.objects.filter(
+            viaje=viaje,
+            estado='reservado',
+            reservado_por=request.user,
+            reservado_hasta__gt=timezone.now(),
+        ).order_by('numero')
     if not asientos.exists():
         messages.warning(request, "No tienes asientos reservados. Selecciona asientos primero.")
         return redirect('core:detalle_viaje', viaje_id=viaje.id)
     nuevo_vence = timezone.now() + timedelta(minutes=minutos)
     asientos.update(reservado_hasta=nuevo_vence)
+
     if request.method == 'POST':
         formularios = []
         valido = True
@@ -677,13 +691,32 @@ def pasajeros(request, viaje_id):
             prefix = f"asiento_{asiento.id}"
             form = PasajeroForm(request.POST, prefix=prefix)
             formularios.append((asiento, form))
-            if not form.is_valid(): valido = False
+            if not form.is_valid():
+                valido = False
         if valido:
             pasajeros_data = []
             for asiento, form in formularios:
-                pasajeros_data.append({'asiento_id': asiento.id, 'asiento_numero': asiento.numero, 'nombre': form.cleaned_data['nombre'], 'cedula': form.cleaned_data['cedula'], 'telefono': form.cleaned_data['telefono'], 'tipo_pasajero': form.cleaned_data['tipo_pasajero']})
+                pasajeros_data.append({
+                    'asiento_id': asiento.id,
+                    'asiento_numero': asiento.numero,
+                    'nombre': form.cleaned_data['nombre'],
+                    'cedula': form.cleaned_data['cedula'],
+                    'telefono': form.cleaned_data['telefono'],
+                    'tipo_pasajero': form.cleaned_data['tipo_pasajero'],
+                })
             request.session['pasajeros_data'] = pasajeros_data
             request.session['viaje_id'] = viaje.id
+
+            a_nombre_empresa = request.POST.get('a_nombre_empresa') == '1'
+            if a_nombre_empresa:
+                request.session['empresa_data'] = {
+                    'a_nombre_empresa': True,
+                    'empresa_rif': request.POST.get('empresa_rif', '').strip().upper(),
+                    'empresa_nombre': request.POST.get('empresa_nombre', '').strip(),
+                }
+            else:
+                request.session.pop('empresa_data', None)
+
             return redirect('core:seleccionar_metodo_pago', viaje_id=viaje.id)
     else:
         pasajeros_previos = request.session.get('pasajeros_data', [])
@@ -703,15 +736,22 @@ def pasajeros(request, viaje_id):
             inicial = {}
             if asiento.id in pasajeros_dict:
                 p = pasajeros_dict[asiento.id]
-                inicial = {'nombre': p.get('nombre', ''), 'cedula': p.get('cedula', ''), 'telefono': p.get('telefono', ''), 'tipo_pasajero': p.get('tipo_pasajero', 'normal')}
+                inicial = {
+                    'nombre': p.get('nombre', ''),
+                    'cedula': p.get('cedula', ''),
+                    'telefono': p.get('telefono', ''),
+                    'tipo_pasajero': p.get('tipo_pasajero', 'normal'),
+                }
             elif i == 0 and datos_cliente:
                 inicial = datos_cliente
             form = PasajeroForm(prefix=prefix, initial=inicial)
             formularios.append((asiento, form))
+
     cantidad = asientos.count()
     precio_unitario = (tarifa.monto_usd + valor_seguro) if tarifa else 0
     total_usd = precio_unitario * cantidad
     expiracion_iso = (timezone.now() + timedelta(seconds=segundos_restantes)).isoformat()
+
     # ⭐ Calcular nombres de origen y destino
     origen_nombre = None
     destino_nombre = None
@@ -723,15 +763,15 @@ def pasajeros(request, viaje_id):
         destino_nombre = destino_obj.nombre if destino_obj else None
 
     return render(request, 'pasajeros.html', {
-        'viaje': viaje, 
-        'formularios': formularios, 
-        'cantidad': cantidad, 
-        'total_usd': total_usd, 
-        'tarifa': tarifa, 
-        'seguro': valor_seguro, 
-        'segundos_restantes': segundos_restantes, 
-        'expiracion_iso': expiracion_iso, 
-        'minutos_reserva': minutos, 
+        'viaje': viaje,
+        'formularios': formularios,
+        'cantidad': cantidad,
+        'total_usd': total_usd,
+        'tarifa': tarifa,
+        'seguro': valor_seguro,
+        'segundos_restantes': segundos_restantes,
+        'expiracion_iso': expiracion_iso,
+        'minutos_reserva': minutos,
         'cliente': cliente,
         'origen_nombre': origen_nombre,
         'destino_nombre': destino_nombre,
@@ -827,14 +867,40 @@ def pago(request, viaje_id):
             confirmar = request.POST.get('confirmar_diferencia')
             if (abs(diferencia) > Decimal('0.01')) and not confirmar:
                 return render(request, 'pago.html', {'viaje': viaje, 'form': form, 'cantidad': cantidad, 'total_usd': total_usd, 'total_bs': total_bs, 'tasa_bcv': tasa_bcv, 'datos_cuenta': datos_cuenta, 'minutos_reserva': minutos, 'tarifa': tarifa, 'monto_pagado': monto_pagado, 'diferencia': diferencia, 'monto_faltante': monto_faltante, 'monto_excedente': monto_excedente, 'mostrar_aviso': True, 'origen_nombre': origen_nombre, 'destino_nombre': destino_nombre, 'expiracion_iso': expiracion_iso})
-            codigo = generar_codigo_transaccion()        
+
+            empresa_data = request.session.get('empresa_data') or {}
+            a_nombre_empresa = bool(empresa_data.get('a_nombre_empresa'))
+            empresa_rif = (empresa_data.get('empresa_rif') or '').strip().upper() if a_nombre_empresa else ''
+            empresa_nombre = (empresa_data.get('empresa_nombre') or '').strip() if a_nombre_empresa else ''
+
+            codigo = generar_codigo_transaccion()
             with transaction.atomic():
-                transaccion = Transaccion.objects.create(codigo=codigo, cliente=cliente, viaje=viaje, cantidad_boletos=cantidad, monto_total_usd=total_usd, monto_total_bs=total_bs, tasa_bcv=tasa_bcv, estado='pendiente_verificacion', vendido_por=None, dispositivo_venta=request.META.get('HTTP_USER_AGENT', 'Desconocido'), oficina_destino=viaje.ruta.destinos.first())
+                transaccion = Transaccion.objects.create(
+                    codigo=codigo,
+                    cliente=cliente,
+                    viaje=viaje,
+                    cantidad_boletos=cantidad,
+                    monto_total_usd=total_usd,
+                    monto_total_bs=total_bs,
+                    tasa_bcv=tasa_bcv,
+                    estado='pendiente_verificacion',
+                    vendido_por=None,
+                    dispositivo_venta=request.META.get('HTTP_USER_AGENT', 'Desconocido'),
+                    oficina_destino=viaje.ruta.destinos.first(),
+                    a_nombre_empresa=a_nombre_empresa,
+                    empresa_rif=empresa_rif,
+                    empresa_nombre=empresa_nombre,
+                )
+                
                 observacion = ''
                 if abs(diferencia) > Decimal('0.01'): observacion = f"Diferencia de monto: pagó Bs. {monto_pagado}, esperado Bs. {total_bs}. Diferencia: Bs. {diferencia:,.2f}"
                 Pago.objects.create(transaccion=transaccion, metodo=form.cleaned_data['metodo'], monto_usd=total_usd, monto_bs=monto_pagado, tasa_bcv=tasa_bcv, banco_origen=form.cleaned_data['banco_origen'], telefono_origen=form.cleaned_data['telefono_origen'], cedula_origen=form.cleaned_data['cedula_origen'], referencia=form.cleaned_data['referencia'], comprobante=form.cleaned_data['comprobante'], estado='pendiente', observacion=observacion)
                 horas_verificacion = int(obtener_parametro('141', default=72))
                 vence_verificacion = timezone.now() + timedelta(hours=horas_verificacion)
+                empresa_data = request.session.get('empresa_data') or {}
+                a_nombre_empresa = bool(empresa_data.get('a_nombre_empresa'))
+                empresa_rif = (empresa_data.get('empresa_rif') or '').strip().upper() if a_nombre_empresa else ''
+                empresa_nombre = (empresa_data.get('empresa_nombre') or '').strip() if a_nombre_empresa else ''
                 for p in pasajeros_data:
                     asiento = Asiento.objects.select_for_update().get(id=p['asiento_id'])
                     asiento.estado = 'pendiente_verificacion'
@@ -866,6 +932,7 @@ def pago(request, viaje_id):
             request.session.pop('pasajeros_data', None)
             request.session.pop('viaje_id', None)
             request.session.pop('asientos_seleccionados', None)
+            request.session.pop('empresa_data', None)
             messages.success(request, "¡Pago registrado! Tu compra está pendiente de verificación.")
             return redirect('core:confirmacion', transaccion_id=transaccion.id)
     else:
@@ -1353,11 +1420,6 @@ def taquilla_cobrar(request, viaje_id):
 
     viaje = get_object_or_404(Viaje, id=viaje_id)
     
-    # ~ Asiento.objects.filter(
-        # ~ estado='reservado',
-        # ~ reservado_por=request.user
-    # ~ ).update(estado='disponible', reservado_por=None, reservado_hasta=None)
-    
     destino_id = request.GET.get('destino') or request.POST.get('destino')
     origen_id = request.GET.get('origen') or request.POST.get('origen') or empleado.oficina.id
     
@@ -1374,7 +1436,7 @@ def taquilla_cobrar(request, viaje_id):
     
     descuento_preferencial = obtener_parametro('174', default=50)
     cobrar_seguro_cortesia = obtener_parametro('175', default=True)
-    max_descuento_manual = obtener_parametro('173', default=100)
+    max_descuento_manual = obtener_parametro('205', default=100)
     intervalo_renovacion = int(obtener_parametro('114', default=20))
 
     if not tarifa:
@@ -1542,17 +1604,33 @@ def taquilla_cobrar(request, viaje_id):
         pistero = Pistero.objects.filter(id=pistero_id, oficina=empleado.oficina).first() if pistero_id else None
         comision_pistero = (pistero.comision_usd * len(boletos_creados)) if pistero else Decimal('0.00')
 
+        # ⭐ CALCULAMOS LAS VARIABLES DE LA EMPRESA ANTES DE LA TRANSACCIÓN
+        a_nombre_empresa = request.POST.get('a_nombre_empresa') == '1'
+        empresa_rif = request.POST.get('empresa_rif', '').strip().upper() if a_nombre_empresa else ''
+        empresa_nombre = request.POST.get('empresa_nombre', '').strip() if a_nombre_empresa else ''
+
         try:
             with transaction.atomic():
                 codigo = generar_codigo_transaccion()
                 transaccion = Transaccion.objects.create(
-                    codigo=codigo, cliente=None, viaje=viaje, cantidad_boletos=len(boletos_creados),
-                    monto_total_usd=total_venta_usd, monto_total_bs=total_venta_bs, tasa_bcv=tasa_bcv,
-                    estado='confirmada', fecha_confirmacion=timezone.now(),
-                    vendido_por=request.user, oficina_venta=empleado.oficina,
-                    oficina_destino=parada_destino.oficina, dispositivo_venta='Taquilla',
-                    pistero=pistero, 
-                    comision_pistero_usd=comision_pistero, 
+                    codigo=codigo,
+                    cliente=None,
+                    viaje=viaje,
+                    cantidad_boletos=len(boletos_creados),
+                    monto_total_usd=total_venta_usd,
+                    monto_total_bs=total_venta_bs,
+                    tasa_bcv=tasa_bcv,
+                    estado='confirmada',
+                    fecha_confirmacion=timezone.now(),
+                    vendido_por=request.user,
+                    oficina_venta=empleado.oficina,
+                    oficina_destino=parada_destino.oficina,
+                    dispositivo_venta='Taquilla',
+                    pistero=pistero,
+                    comision_pistero_usd=comision_pistero,
+                    a_nombre_empresa=a_nombre_empresa,  
+                    empresa_rif=empresa_rif,            
+                    empresa_nombre=empresa_nombre       
                 )
 
                 for p in pagos_lista:
@@ -3525,11 +3603,20 @@ def taquilla_liquidar(request):
         return redirect('core:inicio')
 
     porcentaje_default = _obtener_o_crear_porcentaje_empresa()
-    tasa_bcv = Decimal(str(obtener_parametro('107', default=0)))
 
     viaje_id_param = request.GET.get('viaje_id') or request.POST.get('viaje_id')
     origen_id = request.GET.get('origen', empleado.oficina.id)
-    
+
+    liq_activa_prev = (
+        Liquidacion.objects.filter(viaje_id=viaje_id_param, estado='activa').first()
+        if viaje_id_param else None
+    )
+    tasa_bcv = (
+        Decimal(str(liq_activa_prev.tasa_bcv))
+        if (liq_activa_prev and liq_activa_prev.tasa_bcv)
+        else Decimal(str(obtener_parametro('107', default=0)))
+    )
+
     destino_id = request.GET.get('destino')
     if not destino_id and viaje_id_param:
         destino_id = request.session.get(f'taquilla_destino_{viaje_id_param}')
@@ -3539,7 +3626,14 @@ def taquilla_liquidar(request):
         viaje_id = request.POST.get('viaje_id') or viaje_id_param
         conductores_nombres = request.POST.get('conductores_nombres', '').strip()
         observacion = request.POST.get('observacion', '').strip()
-
+        
+        try:
+            tasa_bcv = Decimal(str(request.POST.get('tasa_bcv', tasa_bcv)).replace(',', '.')).quantize(Decimal('0.0001'))
+            if tasa_bcv < 0:
+                tasa_bcv = Decimal('0.0000')
+        except Exception:
+            pass
+        
         try:
             porcentaje_empresa = Decimal(str(request.POST.get('porcentaje_empresa', porcentaje_default)).replace(',', '.'))
             if porcentaje_empresa < 0 or porcentaje_empresa > 100:
@@ -3558,9 +3652,15 @@ def taquilla_liquidar(request):
                 ).first()
 
                 # ⭐ INCLUIR TANTO LOS YA LIQUIDADOS ANTES COMO LOS NUEVOS ESCANEADOS ('usado')
-                todos_los_boletos = Boleto.objects.select_for_update().filter(
-                    viaje=viaje, estado__in=['usado', 'liquidado']
-                ).select_related('transaccion', 'transaccion__oficina_venta')
+                # ~ todos_los_boletos = Boleto.objects.select_for_update().filter(
+                    # ~ viaje=viaje, estado__in=['usado', 'liquidado']
+                # ~ ).select_related('transaccion', 'transaccion__oficina_venta')
+                todos_los_boletos = _filtrar_boletos_parametro_206(
+                    Boleto.objects.select_for_update().filter(
+                        viaje=viaje, estado__in=['usado', 'liquidado']
+                    ).select_related('transaccion', 'transaccion__oficina_venta'),
+                    viaje
+                )
 
                 if not todos_los_boletos.exists():
                     messages.warning(request, "No hay boletos abordados (escaneados) para liquidar en este viaje.")
@@ -3772,10 +3872,13 @@ def api_datos_liquidacion(request):
         conductores = liq_activa.conductores_nombres if liq_activa else (', '.join([c for c in [viaje.bus.conductor, viaje.bus.asistente] if c]) or 'No especificado')
 
         # ⭐ Incluir tanto los 'usado' (nuevos) como los ya 'liquidado' (anteriores)
-        boletos_usados = Boleto.objects.filter(
-            viaje=viaje,
-            estado__in=['usado', 'liquidado']
-        ).select_related('asiento', 'transaccion', 'transaccion__oficina_venta').order_by('asiento__numero')
+        boletos_usados = _filtrar_boletos_parametro_206(
+            Boleto.objects.filter(
+                viaje=viaje,
+                estado__in=['usado', 'liquidado']
+            ).select_related('asiento', 'transaccion', 'transaccion__oficina_venta').order_by('asiento__numero'),
+            viaje
+        )
 
         # Los 'vendido' no abordaron
         boletos_no_abordaron = Boleto.objects.filter(
@@ -3847,6 +3950,7 @@ def api_datos_liquidacion(request):
             'no_abordaron': no_abordaron_data,
             'seguro_local_usd': float(seguro_local_usd),
             'seguro_externo_usd': float(seguro_externo_usd),
+            'tasa_bcv': float(liq_activa.tasa_bcv) if (liq_activa and liq_activa.tasa_bcv) else float(obtener_parametro('107', default=0)),
         })
     except Exception as e:
         return JsonResponse({'ok': False, 'error': str(e)}, status=500)
@@ -3953,14 +4057,6 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'auto_imprimir_listin': request.GET.get('imprimir_listin') == '1',
     })
     
-    @login_required
-    def api_registrar_impresion_liquidacion(request, liquidacion_id):
-        if request.method == 'POST':
-            liq = get_object_or_404(Liquidacion, id=liquidacion_id)
-            liq.veces_impreso = (liq.veces_impreso or 0) + 1
-            liq.save(update_fields=['veces_impreso'])
-            return JsonResponse({'ok': True, 'veces_impreso': liq.veces_impreso})
-        return JsonResponse({'ok': False}, status=400)
         
 from django.db import transaction
 from django.shortcuts import render, redirect, get_object_or_404
@@ -4188,3 +4284,26 @@ def taquilla_tickets_maleta(request):
         'opciones_hojas': range(1, 21),
     }
     return render(request, 'taquilla/tickets_maleta.html', context)
+    
+def _filtrar_boletos_parametro_206(boletos_qs, viaje):
+    """
+    Si el parámetro lógico '206' está activo (Sí / True), permite boletos de otras fechas
+    (misma u otra oficina). Si está desactivado (No / False), excluye boletos de otras fechas.
+    """
+    permitir_otras_fechas = bool(obtener_parametro('206', default=False))
+    if permitir_otras_fechas:
+        return boletos_qs
+
+    fecha_referencia = viaje.fecha
+    ids_validos = []
+    for b in boletos_qs:
+        fecha_boleto = None
+        if getattr(b, 'fecha_venta', None):
+            fecha_boleto = timezone.localtime(b.fecha_venta).date()
+        elif b.transaccion and getattr(b.transaccion, 'fecha_confirmacion', None):
+            fecha_boleto = timezone.localtime(b.transaccion.fecha_confirmacion).date()
+
+        if fecha_boleto is None or fecha_boleto == fecha_referencia:
+            ids_validos.append(b.id)
+
+    return boletos_qs.filter(id__in=ids_validos)

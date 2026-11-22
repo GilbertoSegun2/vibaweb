@@ -105,6 +105,17 @@
                                 <div class="d-flex align-items-center mb-2">
                                     <span class="badge bg-primary fs-5 me-2">Asiento: {{ boleto.asiento.numero }}</span>
                                 </div>
+                                <!-- ⭐ DATOS DE FACTURACIÓN A EMPRESA (WEB) -->
+                                {% if transaccion.a_nombre_empresa and transaccion.empresa_nombre %}
+                                <div class="mb-2 p-2 rounded" style="background: #eef2f7; border-left: 4px solid #003366;">
+                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Facturado a:</small>
+                                    <div class="fw-bold" style="color: #003366;">{{ transaccion.empresa_nombre }}</div>
+                                    {% if transaccion.empresa_rif %}
+                                    <div class="text-muted small">RIF: {{ transaccion.empresa_rif }}</div>
+                                    {% endif %}
+                                </div>
+                                {% endif %}
+                                <!-- FIN DATOS DE FACTURACIÓN A EMPRESA -->
                                 <p class="mb-1"><strong>Pasajero:</strong> {{ boleto.pasajero_nombre }}</p>
                                 <p class="mb-1"><strong>Ruta:</strong> {{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}</p>
                                 <p class="mb-1"><strong>Cédula:</strong> {{ boleto.pasajero_cedula|formato_cedula }}</p>
