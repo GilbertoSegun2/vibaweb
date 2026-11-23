@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% load humanize %}
 {% block title %}Confirmación - Viba-Web{% endblock %}
 
@@ -7,44 +8,196 @@
     /* Estilos para la pantalla del navegador */
     .boleto-container {
         max-width: 380px;
-        margin: 0 auto 20px auto;
+        margin: 0 auto 16px auto;
         background: #fff;
-        font-family: 'Helvetica Neue', Arial, sans-serif;
+        font-family: Arial, Helvetica, sans-serif;
         color: #000;
         box-shadow: 0 4px 10px rgba(0,0,0,0.1);
         border-radius: 8px;
         overflow: hidden;
     }
-    .bg-header { background-color: #003366; color: #fff; padding: 15px; text-align: center; }
-    .bg-liquidacion { background-color: #f4f4f4; padding: 10px; border-top: 1px dashed #ccc; border-bottom: 1px dashed #ccc; }
-    .qr-box { border: 2px solid #000; padding: 5px; display: inline-block; margin-top: 5px; }
-    .qr-img { width: 130px; height: 130px; }
+    .bg-header {
+        background-color: #003366;
+        color: #fff;
+        padding: 9px 10px;
+        text-align: center;
+    }
     
-    /* Separadores */
-    .separator-dashed { border-top: 2px dashed #000; margin: 12px 0; }
-    
+    /* ⭐ Regla base para el logo en pantalla */
+    .logo-impresion {
+        display: block;
+        max-width: 145px;
+        max-height: 48px;
+        width: auto;
+        height: auto;
+        object-fit: contain;
+        margin: 0 auto 3px auto;
+    }
+
+    .bg-liquidacion {
+        background-color: #f4f4f4;
+        padding: 6px 8px;
+        border-top: 1px dashed #000;
+        border-bottom: 1px dashed #000;
+    }
+    .qr-box {
+        border: 1.5px solid #000;
+        padding: 3px;
+        display: inline-block;
+        margin-top: 2px;
+        background: #fff;
+    }
+    .qr-img { width: 102px; height: 102px; }
+
+    /* Separadores compactos */
+    .separator-dashed { border-top: 1.5px dashed #000; margin: 5px 0; }
+
     /* Tipografía y utilidades */
-    .section-title { font-size: 10px; font-weight: bold; color: #666; text-transform: uppercase; margin-bottom: 2px; letter-spacing: 0.5px; }
-    .text-small { font-size: 11px; }
-    .text-large { font-size: 14px; }
-    .fw-bold { font-weight: bold; }
+    .section-title {
+        font-size: 8.5px;
+        font-weight: 700;
+        color: #444;
+        text-transform: uppercase;
+        margin-bottom: 1px;
+        letter-spacing: 0.3px;
+    }
+    .text-small { font-size: 9px; line-height: 1.2; }
+    .text-large { font-size: 12px; line-height: 1.2; }
+    .fw-bold { font-weight: 700; }
     .text-uppercase { text-transform: uppercase; }
-    
+
+    /* Destacados: NÚMERO DE PUESTO y SERIAL (número de boleto) */
+    .serial-destacado {
+        font-family: 'Courier New', monospace !important;
+        font-size: 15px !important;
+        font-weight: 800 !important;
+        letter-spacing: 0.5px;
+    }
+    .serial-talon {
+        font-family: 'Courier New', monospace !important;
+        font-size: 12px !important;
+        font-weight: 800 !important;
+    }
+    .puesto-destacado {
+        font-size: 16px !important;
+        font-weight: 800 !important;
+    }
+
     /* ESTILOS EXCLUSIVOS PARA IMPRESIÓN TÉRMICA (80mm) */
     @media print {
+        @page { margin: 3mm 0 0 0; size: 80mm auto; }
+<!--
         @page { margin: 0; size: 80mm auto; }
-        body { background: #fff; margin: 0; padding: 0; }
-        .no-print { display: none !important; }
-        .boleto-container {
-            width: 100%; max-width: 72mm; margin: 0; padding: 0;
-            box-shadow: none; border-radius: 0;
+-->
+        html, body {
+            background: #fff !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            color: #000 !important;
+            font-family: Arial, Helvetica, sans-serif !important;
+            font-size: 9px !important;
+            line-height: 1.18 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
         }
-        
-        /* Forzamos la impresión de colores de fondo para los talones */
-        .bg-header { background: #000 !important; color: #fff !important; -webkit-print-color-adjust: exact; }
-        .bg-liquidacion { background: #eee !important; -webkit-print-color-adjust: exact; }
-        
-        .boleto-container { page-break-after: always; } /* Corta el papel entre boletos */
+        .no-print { display: none !important; }
+
+        .boleto-container {
+            width: 100% !important;
+            max-width: 72mm !important;
+            margin: 0 auto !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
+            page-break-after: always;
+            break-after: page;
+        }
+        .boleto-container:last-of-type {
+            page-break-after: auto;
+            break-after: auto;
+        }
+
+        .boleto-cuerpo {
+            padding: 5px 5px 3px 5px !important;
+        }
+
+        /* Todo texto en negro puro */
+        .boleto-container *,
+        .section-title,
+        .text-small,
+        .pie-boleto,
+        .ref-pago {
+            color: #000 !important;
+            font-family: Arial, Helvetica, sans-serif !important;
+        }
+        .section-title,
+        .text-small,
+        .pie-boleto {
+            font-size: 8.5px !important;
+            font-weight: 600 !important;
+        }
+        .text-large {
+            font-size: 11px !important;
+        }
+
+        /* Mantener grandes y muy legibles: serial y puesto */
+        .serial-destacado {
+            font-family: 'Courier New', monospace !important;
+            font-size: 15px !important;
+            font-weight: 800 !important;
+        }
+        .serial-talon {
+            font-family: 'Courier New', monospace !important;
+            font-size: 12px !important;
+            font-weight: 800 !important;
+        }
+        .puesto-destacado {
+            font-size: 16px !important;
+            font-weight: 800 !important;
+        }
+
+        .bg-header {
+            background: #fff !important;
+            color: #000 !important;
+            border-bottom: 1.5px solid #000 !important;
+            padding: 8px 4px 4px 4px !important;
+        }
+
+        .logo-impresion {
+            display: block !important;
+            visibility: visible !important;
+            width: auto !important;
+            max-width: 46mm !important;
+            max-height: 14mm !important;
+            height: auto !important;
+            margin: 2px auto 4px auto !important;
+            filter: contrast(130%) brightness(90%) !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+
+        .separator-dashed {
+            margin: 3.5px 0 !important;
+            border-top-width: 1.5px !important;
+        }
+
+        .bg-liquidacion {
+            background: #fff !important;
+            padding: 4px 4px !important;
+            border-top: 1.5px dashed #000 !important;
+            border-bottom: 1.5px dashed #000 !important;
+        }
+
+        .qr-img {
+            width: 100px !important;
+            height: 100px !important;
+        }
+
+        .talon-oficina-compacto {
+            padding: 4px 4px !important;
+            margin-top: 3px !important;
+            border-top: 1.5px dashed #000 !important;
+        }
     }
 </style>
 {% endblock %}
@@ -68,157 +221,167 @@
 
     {% for boleto in boletos %}
     <div class="boleto-container">
-        
-        <!-- ENCABEZADO -->
-        <div class="bg-header">
-            <h3 style="margin: 0; font-size: 16px; letter-spacing: 1px; font-weight: 800;">{{ empresa_nombre|upper|default:"VIBA-WEB" }}</h3>
+
+        <!-- ENCABEZADO DEL BOLETO -->
+        <div class="bg-header text-center">
+            <!-- ⭐ LOGO (Sin estilo en línea) -->
+            {% if logo_empresa_url %}
+                <img src="{{ logo_empresa_url }}" alt="Logo" class="logo-impresion">
+            {% else %}
+                <h3 style="margin: 0; font-size: 16px; letter-spacing: 1px; font-weight: 800;">
+                    {{ empresa_nombre|upper|default:"VIBA-WEB" }}
+                </h3>
+            {% endif %}
             <p class="text-small" style="margin: 2px 0 0 0;">OFICINA: {{ transaccion.oficina_venta.nombre|upper|default:"TAQUILLA" }}</p>
         </div>
 
-        <!-- ⭐ AVISO DE AUTO-CHEQUEO -->
+        <!-- AVISO DE AUTO-CHEQUEO -->
         {% if boleto.estado == 'usado' %}
-        <div style="background: #fff3cd; border: 2px dashed #ffc107; padding: 10px; text-align: center; margin: 10px 15px 0 15px;">
-            <strong style="color: #856404; font-size: 14px;">✅ AUTO-CHEQUEADO</strong><br>
-            <small style="color: #856404;">Por favor, coloque el sello de "CHEQUEADO" en el boleto físico con sus iniciales.</small>
+        <div style="background: #fff3cd; border: 1.5px dashed #000; padding: 4px; text-align: center; margin: 5px 6px 0 6px;">
+            <strong style="font-size: 10px;">✅ AUTO-CHEQUEADO</strong><br>
+            <small class="fw-bold" style="font-size: 8.5px;">Coloque el sello de "CHEQUEADO" con sus iniciales.</small>
         </div>
         {% endif %}
 
-        <div style="padding: 15px;">
-            <!-- ⭐ DATOS DE LA EMPRESA (FACTURACIÓN) -->
+        <div class="boleto-cuerpo" style="padding: 8px 10px;">
+            <!-- TALÓN 1: BOLETO / PASAJERO Y VIAJE -->
             {% if transaccion.a_nombre_empresa and transaccion.empresa_nombre %}
-            <div class="mb-3 p-2 rounded" style="background: #f0f4f8; border-left: 4px solid #003366;">
-                <div class="section-title" style="color: #003366; font-weight: bold;">Facturado a:</div>
-                <div class="fw-bold text-uppercase" style="font-size: 13px;">{{ transaccion.empresa_nombre }}</div>
+            <div class="mb-1 p-1 rounded" style="background: #f0f4f8; border-left: 3px solid #000;">
+                <div class="section-title">Facturado a:</div>
+                <div class="fw-bold" style="font-size: 10px;">{{ transaccion.empresa_nombre|lower|title }}</div>
                 {% if transaccion.empresa_rif %}
-                <div class="text-small">RIF: {{ transaccion.empresa_rif }}</div>
+                <div class="text-small fw-bold">RIF: {{ transaccion.empresa_rif|upper }}</div>
                 {% endif %}
             </div>
             <div class="separator-dashed"></div>
             {% endif %}
-            <!-- FIN DATOS DE LA EMPRESA -->
-            <!-- DATOS DEL PASAJERO -->
-            <div class="mb-2">
+
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="section-title" style="margin: 0;">Serial Boleto:</span>
+                <span class="serial-destacado">{{ boleto.numero_boleto }}</span>
+            </div>
+
+            <div class="mb-1">
                 <div class="section-title">Pasajero</div>
-                <div class="fw-bold text-large text-uppercase">{{ boleto.pasajero_nombre }}</div>
-                <div class="text-small">C.I / R.I.F: {{ boleto.pasajero_cedula }}</div>
+                <div class="fw-bold text-large">{{ boleto.pasajero_nombre|lower|title }}</div>
+                <div class="text-small fw-bold">C.I / R.I.F: {{ boleto.pasajero_cedula|upper }}</div>
             </div>
 
             <div class="separator-dashed"></div>
 
-            <!-- DATOS DEL VIAJE -->
             <div>
                 <div class="section-title">Ruta</div>
-                <div class="fw-bold text-large">
-                    {{ transaccion.viaje.hora|time:"h:i A" }} | 
+                <div class="fw-bold" style="font-size: 11px;">
+                    {{ transaccion.viaje.hora|time:"h:i A" }} |
                     {{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}
                 </div>
-                <div class="text-small mt-1">FECHA VIAJE: <strong>{{ transaccion.viaje.fecha|date:'d/m/Y' }}</strong></div>
-                <div class="text-small">ASIENTO: <strong class="text-large">{{ boleto.asiento.numero }}</strong> | BUS: {{ transaccion.viaje.bus.placa }}</div>
+                <div class="text-small">Fecha: <strong>{{ transaccion.viaje.fecha|date:'d/m/Y' }}</strong> | Bus: <strong>{{ transaccion.viaje.bus.placa }}</strong></div>
+                <div class="d-flex justify-content-between align-items-center mt-1">
+                    <span class="section-title" style="margin: 0;">Puesto / Asiento:</span>
+                    <span class="puesto-destacado">{{ boleto.asiento.numero }}</span>
+                </div>
             </div>
 
             <!-- MONTOS Y PISTEROS -->
-            <table style="width: 100%; margin-top: 10px; border-collapse: collapse;">
+            <table style="width: 100%; margin-top: 5px; border-collapse: collapse;">
                 {% if transaccion.pistero and formato_impresion == 1 %}
                 <tr>
-                    <td colspan="2" class="text-center" style="background: #fff3cd; padding: 5px; border: 1px dashed #ccc;">
-                        <span style="font-size: 1.2rem; font-weight: bold; color: #003366;">P{{ transaccion.comision_pistero_usd|floatformat:0 }}</span>
+                    <td colspan="2" class="text-center" style="background: #fff3cd; padding: 2px; border: 1px dashed #000;">
+                        <span style="font-size: 0.95rem; font-weight: bold;">P{{ transaccion.comision_pistero_usd|floatformat:0 }}</span>
                     </td>
                 </tr>
                 {% elif transaccion.pistero and formato_impresion == 2 %}
                 <tr>
                     <td class="text-small">Valor:</td>
-                    <td class="text-right text-small">${{ boleto.monto_tarifa_usd|floatformat:2 }}</td>
+                    <td class="text-end text-small fw-bold">${{ boleto.monto_tarifa_usd|floatformat:2 }}</td>
                 </tr>
                 <tr>
                     <td class="text-small">Vale pie (Pistero):</td>
-                    <td class="text-right text-small">${{ transaccion.comision_pistero_usd|floatformat:2 }}</td>
+                    <td class="text-end text-small fw-bold">${{ transaccion.comision_pistero_usd|floatformat:2 }}</td>
                 </tr>
                 {% endif %}
-                
+
                 <tr>
                     <td class="text-small">Seguro Pasajero:</td>
-                    <td class="text-right text-small">${{ boleto.monto_seguro_usd|floatformat:2 }}</td>
+                    <td class="text-end text-small fw-bold">${{ boleto.monto_seguro_usd|floatformat:2 }}</td>
                 </tr>
-                <tr style="border-top: 2px solid #000;">
-                    <td class="fw-bold" style="padding-top: 5px;">TOTAL A PAGAR:</td>
-                    <td class="text-right fw-bold" style="padding-top: 5px;">${{ boleto.monto_total_usd|floatformat:2 }}</td>
+                <tr style="border-top: 1.5px solid #000;">
+                    <td class="fw-bold" style="padding-top: 2px; font-size: 10.5px;">TOTAL A PAGAR:</td>
+                    <td class="text-end fw-bold" style="padding-top: 2px; font-size: 11.5px;">${{ boleto.monto_total_usd|floatformat:2 }}</td>
                 </tr>
                 <tr>
-                    <td colspan="2" class="text-right text-small">Bs. {{ boleto.monto_total_bs|floatformat:2 }}</td>
+                    <td colspan="2" class="text-end text-small fw-bold">Bs. {{ boleto.monto_total_bs|floatformat:2 }}</td>
                 </tr>
             </table>
 
             <!-- FORMAS DE PAGO -->
-            <div class="mt-2 text-small">
+            <div class="mt-1 text-small">
                 <span class="section-title">Forma de Pago:</span>
                 {% for pago in pagos %}
-                    <div style="margin-left: 5px;">
-                        • {{ pago.get_metodo_display }}: Bs. {{ pago.monto_bs|floatformat:2 }}
-                        {% if pago.referencia %}<br><span style="font-size: 9px; color: #666;">Ref: {{ pago.referencia }}</span>{% endif %}
+                    <div style="margin-left: 3px;">
+                        • <strong>{{ pago.get_metodo_display }}:</strong> Bs. {{ pago.monto_bs|floatformat:2 }}
+                        {% if pago.referencia %}<span class="ref-pago" style="font-size: 8.5px;"> (Ref: {{ pago.referencia }})</span>{% endif %}
                     </div>
                 {% endfor %}
             </div>
 
             <div class="separator-dashed"></div>
 
-            <!-- LIQUIDACIÓN (TALÓN) -->
+            <!-- TALÓN 2: LIQUIDACIÓN (CON SERIAL / NÚMERO DE BOLETO DESTACADO) -->
             <div class="bg-liquidacion text-center">
-                <div class="fw-bold text-uppercase text-large mb-1" style="color: #003366;">Liquidación</div>
-                <div class="text-small">Factura: {{ transaccion.codigo }}</div>
-                <div class="text-small">Ruta: {{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}</div>
-                <div class="text-small">Asiento: {{ boleto.asiento.numero }} | Fecha: {{ transaccion.viaje.fecha|date:'d/m/Y' }}</div>
-                
-                <div class="mt-2" style="font-size: 12px; border-top: 1px dashed #000; padding-top: 5px;">
-                    <strong>Monto Neto:</strong> Bs. {{ boleto.monto_total_bs|floatformat:2 }}
+                <div class="fw-bold text-uppercase" style="font-size: 10px;">Liquidación · Serial <span class="serial-talon">{{ boleto.numero_boleto }}</span></div>
+                <div class="text-small">Factura: <strong>{{ transaccion.codigo }}</strong></div>
+                <div class="text-small">Ruta: <strong>{{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}</strong></div>
+                <div class="text-small">Puesto: <strong class="serial-talon">{{ boleto.asiento.numero }}</strong> | Fecha: <strong>{{ transaccion.viaje.fecha|date:'d/m/Y' }}</strong></div>
+                <div class="text-small fw-bold" style="border-top: 1px dashed #000; margin-top: 2px; padding-top: 2px;">
+                    Monto Neto: Bs. {{ boleto.monto_total_bs|floatformat:2 }}
                 </div>
             </div>
 
-            <!-- CÓDIGO QR y NRO BOLETO -->
-            <div class="text-center mt-3">
-                <div class="fw-bold" style="font-family: 'Courier New', monospace; font-size: 16px; margin-bottom: 2px;">
+            <!-- CÓDIGO QR Y SERIAL -->
+            <div class="text-center mt-2">
+                <div class="serial-destacado">
                     {{ boleto.numero_boleto }}
                 </div>
                 <div class="qr-box">
                     {% if boleto.imagen_qr %}
                         <img src="{{ boleto.imagen_qr }}" alt="QR {{ boleto.codigo_qr }}" class="qr-img">
                     {% else %}
-                        <div style="width: 130px; height: 130px; display: flex; align-items: center; justify-content: center; font-size: 8px; word-break: break-all; padding: 5px;">
+                        <div style="width: 100px; height: 100px; display: flex; align-items: center; justify-content: center; font-size: 8px; word-break: break-all; padding: 4px;">
                             {{ boleto.codigo_qr }}
                         </div>
                     {% endif %}
                 </div>
-                <div class="text-small fw-bold mt-1">Escanee para abordar</div>
+                <div class="text-small fw-bold" style="margin-top: 2px;">Escanee para abordar</div>
             </div>
 
-            <!-- PIE DE PÁGINA -->
-            <div class="text-center mt-3 text-small" style="color: #666;">
-                <p style="margin: 0;">Vendido por: {{ transaccion.vendido_por.first_name|default:"Sistema" }}</p>
-                <p style="margin: 0;">Fecha: {{ transaccion.fecha_creacion|date:"d/m/Y h:i A" }}</p>
-                <p style="margin: 0; font-weight: bold; margin-top: 5px;">¡Gracias por preferirnos!</p>
+            <!-- PIE COMPACTO DEL BOLETO -->
+            <div class="text-center mt-1 text-small pie-boleto">
+                <p style="margin: 0;">Op: {{ transaccion.vendido_por.first_name|default:"Sistema"|lower|title }} · {{ transaccion.fecha_creacion|date:"d/m/Y h:i A" }}</p>
+                <p style="margin: 2px 0 0 0; font-weight: bold;">¡Gracias por preferirnos!</p>
             </div>
 
-            <!-- ⭐ TERCER TALÓN DE CONTROL (PARA EL OFICINISTA) -->
-            <div class="separator-dashed"></div>
-            <div class="bg-liquidacion text-center" style="padding: 6px; font-size: 9px;">
-                <div style="display: flex; justify-content: space-between; font-weight: bold;">
-                    <span>{{ boleto.numero_boleto }}</span>
-                    <span>{{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}</span>
+            <!-- TALÓN 3: CONTROL DE OFICINA (CON SERIAL Y PUESTO DESTACADOS) -->
+            <div class="bg-liquidacion talon-oficina-compacto text-small">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <span class="serial-talon">{{ boleto.numero_boleto }}</span>
+                    <span class="fw-bold">{{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2px;">
+                    <span>Viaje: <strong>{{ transaccion.viaje.fecha|date:'d/m/Y' }}</strong></span>
+                    <span>Puesto: <strong class="serial-talon">{{ boleto.asiento.numero }}</strong></span>
                 </div>
                 <div style="display: flex; justify-content: space-between; margin-top: 2px;">
-                    <span>Viaje: {{ transaccion.viaje.fecha|date:'d/m/Y' }}</span>
-                    <span>Asiento: {{ boleto.asiento.numero }}</span>
-                </div>
-                <div style="display: flex; justify-content: space-between; margin-top: 2px;">
-                    <span>Op: {{ transaccion.vendido_por.first_name|default:"Sistema" }}</span>
+                    <span>Op: {{ transaccion.vendido_por.first_name|default:"Sistema"|lower|title }}</span>
                     <span>Venta: {{ transaccion.fecha_creacion|date:'d/m/Y H:i' }}</span>
                 </div>
-                <div style="margin-top: 2px; font-weight: bold;">
+                <div style="margin-top: 2px; font-weight: bold; text-align: center;">
                     ${{ boleto.monto_total_usd|floatformat:2 }} / Bs. {{ boleto.monto_total_bs|floatformat:2 }}
                 </div>
             </div>
 
-        </div> <!-- Cierre del div con padding 15px -->
-    </div> <!-- Cierre del boleto-container -->
+        </div>
+    </div>
     {% endfor %}
 
     <div class="text-center no-print mt-4 mb-5">

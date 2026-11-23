@@ -20,6 +20,25 @@
     <!-- CSS propio -->
     <link rel="stylesheet" href="{% static 'css/vibaweb.css' %}">
     
+    <style>
+        @media print {
+            nav.navbar,
+            footer,
+            #timer-box,
+            #aviso-offline,
+            #overlay-carga,
+            .toast,
+            .no-print {
+                display: none !important;
+            }
+            main.container {
+                margin: 0 !important;
+                padding: 0 !important;
+                max-width: 100% !important;
+            }
+        }
+    </style>
+    
     {% block extra_css %}{% endblock %}
 </head>
 <body>

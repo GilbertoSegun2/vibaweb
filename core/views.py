@@ -1746,6 +1746,18 @@ def taquilla_confirmacion(request, transaccion_id):
             boleto.destino_nombre = parada_destino.oficina.nombre if parada_destino else 'Sin destino'
         else:
             boleto.destino_nombre = 'Sin destino'
+
+    # ⭐ LÓGICA PARA OBTENER EL LOGO (AGREGADO AQUÍ)
+    logo_param = obtener_parametro('150', default='')
+    logo_url = ''
+    
+    if logo_param and not str(logo_param).startswith('bi-'):
+        if str(logo_param).startswith(('http://', 'https://', '/')):
+            logo_url = str(logo_param)
+        else:
+            from django.templatetags.static import static
+            ruta = str(logo_param) if '/' in str(logo_param) else f"img/iconos/{logo_param}"
+            logo_url = static(ruta.lstrip('/'))
     
     return render(request, 'taquilla/confirmacion.html', {
         'transaccion': transaccion,
@@ -1754,6 +1766,7 @@ def taquilla_confirmacion(request, transaccion_id):
         'empleado': empleado,
         'fecha_venta': transaccion.fecha_creacion, 
         'formato_impresion': obtener_parametro('176', default=1), 
+        'logo_empresa_url': logo_url, # Ahora sí, la variable existe
     })
 
 @login_required
