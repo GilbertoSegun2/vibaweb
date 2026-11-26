@@ -206,6 +206,165 @@
             margin: 3px 0;
         }
     }
+
+    /* ============================================================ */
+    /* ⭐ INTERRUPTOR DE ORIENTACIÓN VERTICAL / HORIZONTAL TAQUILLA */
+    /* ============================================================ */
+    .mapa-bus.orientacion-horizontal {
+        max-width: 100% !important;
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 12px;
+        overflow-x: auto;
+    }
+
+    .mapa-bus.orientacion-horizontal .bus-frente {
+        flex-direction: column;
+        min-width: 64px;
+        padding: 8px 4px;
+        border-radius: 8px 0 0 8px;
+        border-bottom: 2px solid #003366;
+        border-right: none;
+        justify-content: center;
+    }
+
+    .mapa-bus.orientacion-horizontal .bus-frente__label {
+        writing-mode: vertical-lr;
+        transform: rotate(180deg);
+        margin-top: 6px;
+        font-size: 0.65rem;
+        letter-spacing: 0.5px;
+    }
+
+    .mapa-bus.orientacion-horizontal .piso-titulo {
+        writing-mode: vertical-lr;
+        transform: rotate(180deg);
+        padding: 10px 3px;
+        margin: 0 2px;
+        border-radius: 4px;
+        font-size: 0.65rem;
+    }
+
+    .mapa-bus.orientacion-horizontal .fila-asientos {
+        display: flex;
+        flex-direction: column-reverse;
+        gap: 3px;
+        justify-content: center;
+        align-items: center;
+        margin-bottom: 0;
+        margin-right: 2px;
+        background: rgba(0, 51, 102, 0.02);
+        padding: 4px 2px;
+        border-radius: 6px;
+        border: 1px dashed rgba(0, 51, 102, 0.15);
+    }
+
+    .mapa-bus.orientacion-horizontal .asiento {
+        width: 34px;
+        height: 34px;
+        font-size: 0.75rem;
+        border-radius: 6px;
+    }
+
+    .mapa-bus.orientacion-horizontal .pasillo {
+        width: 100% !important;
+        min-width: unset !important;
+        height: 10px;
+        min-height: 10px;
+    }
+
+    .mapa-bus.orientacion-horizontal .bus-trasero {
+        flex-direction: column;
+        min-width: 64px;
+        padding: 8px 4px;
+        border-radius: 0 8px 8px 0;
+        border-top: 2px solid #003366;
+        border-left: none;
+        justify-content: center;
+    }
+
+    .mapa-bus.orientacion-horizontal .bus-trasero__label {
+        writing-mode: vertical-lr;
+        transform: rotate(180deg);
+        margin-top: 6px;
+        font-size: 0.65rem;
+        letter-spacing: 0.5px;
+    }
+
+    .mapa-bus.orientacion-horizontal .bus-trasero__luz {
+        width: 12px;
+        height: 12px;
+        margin: 3px 0;
+    }
+
+    .mapa-bus.orientacion-vertical,
+    .mapa-bus.modo-taquilla.orientacion-vertical {
+        max-width: 300px !important;
+        display: block !important;
+        padding: 12px !important;
+    }
+
+    .mapa-bus.orientacion-vertical .bus-frente,
+    .mapa-bus.modo-taquilla.orientacion-vertical .bus-frente {
+        flex-direction: row !important;
+        min-width: unset !important;
+        padding: 12px 14px !important;
+        border-radius: 14px 14px 4px 4px !important;
+        border-bottom: none !important;
+        border-right: 2px solid #003366 !important;
+    }
+
+    .mapa-bus.orientacion-vertical .bus-frente__label,
+    .mapa-bus.orientacion-vertical .bus-trasero__label,
+    .mapa-bus.orientacion-vertical .piso-titulo,
+    .mapa-bus.modo-taquilla.orientacion-vertical .bus-frente__label,
+    .mapa-bus.modo-taquilla.orientacion-vertical .bus-trasero__label,
+    .mapa-bus.modo-taquilla.orientacion-vertical .piso-titulo {
+        writing-mode: horizontal-tb !important;
+        transform: none !important;
+        margin-top: 0 !important;
+        font-size: 0.85rem !important;
+    }
+
+    .mapa-bus.orientacion-vertical .fila-asientos,
+    .mapa-bus.modo-taquilla.orientacion-vertical .fila-asientos {
+        display: flex !important;
+        flex-direction: row !important;
+        gap: 6px !important;
+        margin-bottom: 8px !important;
+        background: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+    }
+
+    .mapa-bus.orientacion-vertical .asiento,
+    .mapa-bus.modo-taquilla.orientacion-vertical .asiento {
+        width: 44px !important;
+        height: 44px !important;
+        font-size: 0.9rem !important;
+        border-radius: 10px !important;
+    }
+
+    .mapa-bus.orientacion-vertical .pasillo,
+    .mapa-bus.modo-taquilla.orientacion-vertical .pasillo {
+        width: 25px !important;
+        min-width: 25px !important;
+        height: auto !important;
+    }
+
+    .mapa-bus.orientacion-vertical .bus-trasero,
+    .mapa-bus.modo-taquilla.orientacion-vertical .bus-trasero {
+        flex-direction: row !important;
+        min-width: unset !important;
+        padding: 12px 14px !important;
+        border-radius: 4px 4px 14px 14px !important;
+        border-top: none !important;
+        border-left: 2px solid #003366 !important;
+    }
     {% endif %}
 </style>
 {% endblock %}
@@ -254,6 +413,19 @@
     <!-- 1. MAPA DEL BUS (ANCHO COMPLETO EN TAQUILLA, CENTRAL EN WEB) -->
     <!-- ============================================================ -->
     <div class="{% if user.usuarioempresa %}col-12 mb-4{% else %}col-lg-6 order-lg-2 mb-3{% endif %}">
+        {% if user.usuarioempresa %}
+        <div class="d-flex justify-content-end align-items-center mb-2">
+            <button type="button"
+                    id="btn-toggle-orientacion-bus"
+                    class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-2"
+                    title="Cambiar orientación del mapa (Vertical / Horizontal)"
+                    onclick="toggleOrientacionBus()">
+                <i id="icono-orientacion-bus" class="bi bi-phone-landscape"></i>
+                <span id="texto-orientacion-bus">Vista Horizontal</span>
+            </button>
+        </div>
+        {% endif %}
+
         <div class="mapa-bus {% if user.usuarioempresa %}modo-taquilla{% endif %}">
             <div class="bus-frente">
                 <span class="bus-frente__cabina" title="Conductor">
@@ -643,6 +815,59 @@
 <script>
 document.addEventListener("DOMContentLoaded", function() {
     console.log("⭐ DOM completamente cargado. Inicializando selector de asientos...");
+
+    // ============================================================
+    // ⭐ INTERRUPTOR DE ORIENTACIÓN DEL MAPA (TAQUILLA)
+    // ============================================================
+    (function() {
+        const STORAGE_KEY = 'vibaweb_orientacion_mapa_bus';
+        const mapaEl = document.querySelector('.mapa-bus');
+        const iconoEl = document.getElementById('icono-orientacion-bus');
+        const textoEl = document.getElementById('texto-orientacion-bus');
+
+        if (!mapaEl) return;
+
+        function esHorizontalActual() {
+            if (mapaEl.classList.contains('orientacion-horizontal')) return true;
+            if (mapaEl.classList.contains('orientacion-vertical')) return false;
+            return mapaEl.classList.contains('modo-taquilla') && window.innerWidth >= 992;
+        }
+
+        function actualizarBoton() {
+            if (!iconoEl || !textoEl) return;
+            const horizontal = esHorizontalActual();
+            if (horizontal) {
+                iconoEl.className = 'bi bi-phone';
+                textoEl.textContent = 'Vista Vertical';
+            } else {
+                iconoEl.className = 'bi bi-phone-landscape';
+                textoEl.textContent = 'Vista Horizontal';
+            }
+        }
+
+        function aplicarOrientacion(modo) {
+            mapaEl.classList.remove('orientacion-horizontal', 'orientacion-vertical');
+            if (modo === 'horizontal') {
+                mapaEl.classList.add('orientacion-horizontal');
+            } else if (modo === 'vertical') {
+                mapaEl.classList.add('orientacion-vertical');
+            }
+            actualizarBoton();
+        }
+
+        const guardada = localStorage.getItem(STORAGE_KEY);
+        if (guardada === 'horizontal' || guardada === 'vertical') {
+            aplicarOrientacion(guardada);
+        } else {
+            actualizarBoton();
+        }
+
+        window.toggleOrientacionBus = function() {
+            const siguiente = esHorizontalActual() ? 'vertical' : 'horizontal';
+            localStorage.setItem(STORAGE_KEY, siguiente);
+            aplicarOrientacion(siguiente);
+        };
+    })();
 
     var segundosTotales = {{ segundos_restantes }};
     var PRECIO = parseFloat("{{ tarifa.monto_usd|default:0 }}".replace(',', '.')) || 0;
