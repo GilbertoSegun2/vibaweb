@@ -1,0 +1,63 @@
+{% load static %}
+<!-- ⭐ HERO PERSONALIZADO PARA AEROVÍAS (Versión Compacta) -->
+<div class="hero-aerovias position-relative overflow-hidden" style="
+    background-image: url('{% static 'img/aerovias/hero_fondo_aerovias.jpg' %}'); 
+    background-size: cover; 
+    background-position: center; 
+    min-height: 40vh;
+    display: flex; 
+    align-items: center;
+    border-radius: 0 0 20px 20px;
+    padding-bottom: 50px;
+">
+    <!-- Capa oscura sutil -->
+    <div class="position-absolute top-0 start-0 w-100 h-100" style="background: rgba(10, 15, 40, 0.42);"></div>
+
+    <div class="container position-relative z-1 py-2">
+        <div class="row align-items-center">
+            
+            <!-- LADO IZQUIERDO: Logo y Textos -->
+            <div class="col-md-6 text-white text-center text-md-start mb-2 mb-md-0">
+                <img src="{% static 'img/aerovias/logo_aerovias_blanco.png' %}" 
+                     alt="Aerovías" 
+                     class="mb-2 logo-hero mx-auto mx-md-0 d-block" 
+                     style="max-width: 180px; width: 100%; height: auto; filter: drop-shadow(0px 4px 6px rgba(0,0,0,0.3));">
+                
+                <h1 class="fw-bold mb-1" style="text-shadow: 2px 2px 4px rgba(0,0,0,0.6); font-size: 2rem;">
+                    {{ bienvenida_titulo }}
+                </h1>
+                <p class="mb-0" style="text-shadow: 1px 1px 3px rgba(0,0,0,0.6); font-size: 1rem;">
+                    {{ bienvenida_subtitulo }}
+                </p>
+            </div>
+
+            <!-- LADO DERECHO: El Bus (Visible desde tablets/pantallas medianas en adelante) -->
+            <div class="col-md-6 text-center d-none d-md-block">
+                <img src="{% static 'img/aerovias/bus_aerovias.png' %}" 
+                     alt="Bus Aerovías" 
+                     class="img-fluid bus-hero" 
+                     style="max-height: 270px; filter: drop-shadow(8px 12px 20px rgba(0,0,0,0.7)); transform: scale(1.04);">
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    @media (min-width: 992px) {
+        .hero-aerovias { background-attachment: fixed; }
+    }
+    .bus-hero { transition: transform 0.3s ease; }
+    .bus-hero:hover { transform: scale(1.09) !important; }
+
+    @media (max-width: 767px) {
+        .logo-hero { max-width: 145px !important; }
+        .hero-aerovias h1 { font-size: 1.55rem !important; }
+        .hero-aerovias p { font-size: 0.92rem !important; }
+        .hero-aerovias {
+            min-height: auto;
+            padding-top: 14px;
+            padding-bottom: 52px !important;
+            background-position: right center !important;
+        }
+    }
+</style>
