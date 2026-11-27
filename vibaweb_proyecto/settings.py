@@ -185,9 +185,22 @@ CSRF_TRUSTED_ORIGINS = config(
 # ⭐ NUEVO: Si estamos en producción (Railway), permitir el dominio real
 # Verificamos DATABASE_URL, que es la variable que Railway siempre define.
 if 'DATABASE_URL' in os.environ:
+    ALLOWED_HOSTS += [
+        'boletoexpreso.com',
+        'www.boletoexpreso.com',
+        'expresosmerida.net',
+        'www.expresosmerida.net',
+        'aeroviasdevenezuela.com',
+        'www.aeroviasdevenezuela.com',
+        '.up.railway.app',
+    ]
     CSRF_TRUSTED_ORIGINS += [
         'https://boletoexpreso.com',
         'https://www.boletoexpreso.com',
+        'https://expresosmerida.net',
+        'https://www.expresosmerida.net',
+        'https://aeroviasdevenezuela.com',
+        'https://www.aeroviasdevenezuela.com',
         'https://web-production-d0d92.up.railway.app',
     ]
     CSRF_COOKIE_SECURE = True

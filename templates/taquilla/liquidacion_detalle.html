@@ -137,8 +137,8 @@
             <!-- Encabezado -->
             <div class="row mb-4">
                 <div class="col-md-6">
-                    {% if navbar_icono and navbar_icono|slice:":3" != "bi-" %}
-                        <img src="/static/img/iconos/{{ navbar_icono }}" height="60" class="mb-2">
+                    {% if logo_impresion_url %}
+                        <img src="{{ logo_impresion_url }}" height="60" class="mb-2" alt="Logo empresa">
                     {% endif %}
                     <h4 class="fw-bold" style="color: #003366;">ACTA DE LIQUIDACIÓN</h4>
                     <p class="mb-0"><strong>N°:</strong> {{ liquidacion.numero_liquidacion }}</p>
@@ -399,6 +399,9 @@
 <div class="bloque-listin" id="bloque-listin">
     <div class="d-flex justify-content-between align-items-start border-bottom pb-2 mb-3">
         <div>
+            {% if logo_impresion_url %}
+                <img src="{{ logo_impresion_url }}" height="42" class="mb-1" alt="Logo empresa">
+            {% endif %}
             <h5 class="fw-bold mb-0">LISTÍN DE PASAJEROS</h5>
             <div><strong>Listín / Liq. N°:</strong> {{ liquidacion.numero_liquidacion }}</div>
         </div>
@@ -454,6 +457,11 @@
 <!-- BLOQUE TÉRMICO 80MM (LIQUIDACIÓN + NOTAS DE DÉBITO)       -->
 <!-- ========================================================= -->
 <div class="ticket-80mm" id="ticket-80mm">
+    {% if logo_impresion_url %}
+        <div style="text-align: center; margin-bottom: 4px;">
+            <img src="{{ logo_impresion_url }}" alt="Logo empresa" style="max-height: 40px; max-width: 100%; object-fit: contain; filter: grayscale(100%) contrast(160%);">
+        </div>
+    {% endif %}
     <div style="text-align: center; font-weight: bold;">
         <div>ACTA DE LIQUIDACION</div>
         <div>Nro: {{ liquidacion.numero_liquidacion }}</div>

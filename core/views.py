@@ -1758,7 +1758,7 @@ def taquilla_confirmacion(request, transaccion_id):
             from django.templatetags.static import static
             ruta = str(logo_param) if '/' in str(logo_param) else f"img/iconos/{logo_param}"
             logo_url = static(ruta.lstrip('/'))
-    
+    logo_url = _resolver_url_logo('154', '150')
     return render(request, 'taquilla/confirmacion.html', {
         'transaccion': transaccion,
         'boletos': boletos,
@@ -4068,6 +4068,7 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'seguro_externo_bs': seguro_externo_bs,
         'menores_listin': menores_listin,
         'auto_imprimir_listin': request.GET.get('imprimir_listin') == '1',
+        'logo_impresion_url': _resolver_url_logo('154', '150'),
     })
     
         
@@ -4185,7 +4186,7 @@ from .models import Parametro
 def _obtener_datos_empresa_maleta():
     params = {
         str(p.codigo).strip(): p
-        for p in Parametro.objects.filter(codigo__in=['1', '150', '160'], activo=True)
+        for p in Parametro.objects.filter(codigo__in=['1', '154', '150', '160'], activo=True)
     }
 
     p_nombre = params.get('1')
@@ -4193,14 +4194,20 @@ def _obtener_datos_empresa_maleta():
     nombre_empresa = (
         (p_nombre.valor_texto if p_nombre and p_nombre.valor_texto else None)
         or (p_titulo.valor_texto if p_titulo and p_titulo.valor_texto else None)
-        or 'Transporte VibaWeb C.A.'
+        or 'Viba-Web'
     ).strip()
 
-    p_logo = params.get('150')
-    logo_raw = (p_logo.valor_texto or '').strip() if p_logo and p_logo.valor_texto else ''
+    p_logo_print = params.get('154')
+    p_logo_nav = params.get('150')
+    logo_raw = ''
+    for p in (p_logo_print, p_logo_nav):
+        val = (p.valor_texto or '').strip() if p and p.valor_texto else ''
+        if val and not val.startswith('bi-'):
+            logo_raw = val
+            break
 
     logo_url = ''
-    if logo_raw and not logo_raw.startswith('bi-'):
+    if logo_raw:
         if logo_raw.startswith(('http://', 'https://', '/')):
             logo_url = logo_raw
         else:
@@ -4320,3 +4327,17 @@ def _filtrar_boletos_parametro_206(boletos_qs, viaje):
             ids_validos.append(b.id)
 
     return boletos_qs.filter(id__in=ids_validos)
+    
+def _resolver_url_logo(codigo_preferido='154', codigo_respaldo='150'):
+    logo_raw = str(obtener_parametro(codigo_preferido, default='') or '').strip()
+    if not logo_raw and codigo_respaldo:
+        logo_raw = str(obtener_parametro(codigo_respaldo, default='') or '').strip()
+
+    if not logo_raw or logo_raw.startswith('bi-'):
+        return ''
+
+    if logo_raw.startswith(('http://', 'https://', '/')):
+        return logo_raw
+
+    ruta_rel = logo_raw if '/' in logo_raw or '\\' in logo_raw else f"img/iconos/{logo_raw}"
+    return static(ruta_rel.lstrip('/'))
