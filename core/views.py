@@ -4,6 +4,10 @@ import uuid
 import random
 from datetime import datetime, timedelta
 from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from email.utils import formataddr
+from decouple import config
 
 # ─────────── DJANGO ───────────
 from django.conf import settings
@@ -19,9 +23,9 @@ from django.template.loader import render_to_string
 from django.urls import reverse                                 # ⭐ NUEVO
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-
+from django.core.mail import send_mail
+        
 # ─────────── TERCEROS ───────────
-import resend
 
 # ─────────── LOCALES ───────────
 from .models import (
@@ -29,15 +33,21 @@ from .models import (
     MovimientoAsiento, UsuarioEmpresa, Cliente, Credito,
     PlantillaBus, PlantillaAsiento, Ruta, RutaParada, Suscripcion,
     Pistero, SesionActiva, Conductor, Liquidacion, GastoLiquidacion,
-    TipoGasto, Parametro, PasajeroListinMenor,
+    TipoGasto, Parametro, PasajeroListinMenor, NotaDebitoLiquidacion,
 )
 from .forms import RegistroForm, LoginForm, PagoWebForm, PasajeroForm, PasarelaVirtualForm
+
 from .utils import (
     obtener_parametro, liberar_reservas_vencidas, generar_codigo_transaccion,
     generar_codigo_qr, asiento_esta_disponible_en_tramo,
     generar_numero_boleto, generar_imagen_qr_base64, enmascarar_email,
+    enviar_correo_con_logo, obtener_ruta_archivo_logo, obtener_remitente_correo,
+    calcular_comision_oficina_boleto,
+    obtener_comision_oficina_para_liquidacion,
+    _calcular_comision_boleto_oficina,
+    es_expresos_merida,
 )
-
+    
 
 # ============================================================
 # FUNCIONES AUXILIARES DE SEGURIDAD Y TRAMOS
@@ -331,15 +341,22 @@ def login_view(request):
                                 request.session['desbloqueo_seleccionados'] = []
                                 
                                 try:
-                                    from django.core.mail import send_mail
-                                    from django.conf import settings
+                                    nombre_empresa = obtener_parametro('1', default='Viba-Web')
+                                    tiene_logo = obtener_ruta_archivo_logo() is not None
+
+                                    bloque_logo = (
+                                        f'<div style="text-align: center; margin-bottom: 20px;">'
+                                        f'<img src="cid:logo_empresa" alt="{nombre_empresa}" style="max-height: 80px; max-width: 100%;">'
+                                        f'</div>'
+                                    ) if tiene_logo else ''
 
                                     html_content = f"""
                                     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
-                                        <h2 style="color: #003366; text-align: center;">Viba-Web - Seguridad</h2>
-                                        <p>Hola <strong>{user.first_name}</strong>,</p>
+                                        {bloque_logo}
+
+                                        <p>Hola <strong>{_nombre_saludo_usuario(user)}</strong>,</p>
                                         <p>Alguien está intentando iniciar sesión en tu cuenta. Para desbloquear la sesión anterior, haz clic en estos dos números <strong>en este orden</strong>:</p>
-                                        
+
                                         <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 30px 0;">
                                             <tr>
                                                 <td align="center">
@@ -366,18 +383,17 @@ def login_view(request):
                                         <p style="color: #666; font-size: 12px; text-align: center;">Viba-Web - Sistema de venta de boletos</p>
                                     </div>
                                     """
-                                    
-                                    
-                                    send_mail(
+
+                                    enviar_correo_con_logo(
                                         subject='Alerta de seguridad - Viba-Web',
-                                        message=f'Hola {user.first_name},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
-                                        from_email=settings.DEFAULT_FROM_EMAIL,
+                                        message=f'Hola {_nombre_saludo_usuario(user)},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
+                                        html_content=html_content,
                                         recipient_list=[user.email],
-                                        html_message=html_content,
-                                        fail_silently=False,
+                                        from_email=obtener_remitente_correo(),
                                     )
-                                    messages.info(request, f"Se ha enviado un correo con los números correctos.")
+                                    messages.info(request, "Se ha enviado un correo con los números correctos.")
                                 except Exception as e:
+                                    print(f"Error en login_view al enviar correo: {repr(e)}")
                                     messages.warning(request, "No pudimos enviar el correo. Use 'Reenviar código'.")
                                 
                                 return render(request, 'login.html', {
@@ -1640,7 +1656,7 @@ def taquilla_cobrar(request, viaje_id):
                         tasa_bcv=tasa_bcv, referencia=p.get('referencia', ''),
                         estado='confirmado', confirmado_por=request.user, fecha_confirmacion=timezone.now()
                     )
-
+                    
                 for b in boletos_creados:
                     asiento = Asiento.objects.select_for_update().get(id=b['asiento_id'], viaje=viaje)
                     if asiento.estado not in ['disponible', 'reservado'] or (
@@ -1651,6 +1667,9 @@ def taquilla_cobrar(request, viaje_id):
                     asiento.reservado_hasta = None
                     asiento.reservado_por = None
                     asiento.save()
+
+                    # Snapshot histórico de comisión de oficina (todas las empresas)
+                    snap_comision = calcular_comision_oficina_boleto(b['precio'], empleado.oficina)
 
                     Boleto.objects.create(
                         transaccion=transaccion, viaje=viaje, asiento=asiento,
@@ -1664,6 +1683,9 @@ def taquilla_cobrar(request, viaje_id):
                         monto_descuento_usd=b['descuento_total_usd'],
                         monto_total_usd=b['total'], tasa_bcv=tasa_bcv,
                         monto_total_bs=(b['total'] * tasa_dec).quantize(Decimal('0.01')) if tasa_dec else 0,
+                        comision_oficina_tipo=snap_comision['tipo'],
+                        comision_oficina_valor=snap_comision['valor'],
+                        comision_oficina_monto_usd=snap_comision['monto_usd'],
                         codigo_qr=generar_codigo_qr(), estado='vendido', vendido_por=request.user,
                         numero_boleto=generar_numero_boleto(empleado.oficina, es_continuo=obtener_parametro('179', default=False)),
                         observacion=b['observacion'],
@@ -1830,23 +1852,20 @@ def registro_usuario(request):
             )
             
             try:
-                from django.core.mail import send_mail
-                from django.conf import settings
-                from django.template.loader import render_to_string
-
                 html_content = render_to_string('email_verificacion.html', {
                     'user': user,
                     'codigo': codigo,
-                    'first_name': user.first_name,
+                    'first_name': _nombre_saludo_usuario(user),
+                    'mostrar_logo': obtener_ruta_archivo_logo() is not None,
+                    'nombre_empresa': obtener_parametro('1', default='Viba-Web'),
                 })
 
-                send_mail(
+                enviar_correo_con_logo(
                     subject="Verifica tu cuenta - Viba-Web",
                     message=f"Tu código de verificación es: {codigo}",
-                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    html_content=html_content,
                     recipient_list=[user.email],
-                    html_message=html_content,
-                    fail_silently=False,
+                    from_email=obtener_remitente_correo(),
                 )
 
                 request.session['verificacion_user_id'] = user.id
@@ -1854,7 +1873,7 @@ def registro_usuario(request):
                 return redirect('core:verificar_email')
 
             except Exception as e:
-                # ⭐ NO borrar el usuario si el correo falla (cambio preventivo)
+                print(f"Error en registro_usuario al enviar correo: {repr(e)}")
                 messages.warning(request, f"Tu cuenta fue creada, pero no pudimos enviar el correo de verificación. Por favor, contacta a soporte. Error: {str(e)}")
                 return render(request, 'registro.html', {'form': form})
     else:
@@ -2091,10 +2110,21 @@ def solicitar_desbloqueo_login(request):
     
     request.session['usuario_desbloqueo_id'] = user.id
     
+    nombre_empresa = obtener_parametro('1', default='Viba-Web')
+    tiene_logo = obtener_ruta_archivo_logo() is not None
+
+    bloque_logo = (
+        f'<div style="text-align: center; margin-bottom: 20px;">'
+        f'<img src="cid:logo_empresa" alt="{nombre_empresa}" style="max-height: 80px; max-width: 100%;">'
+        f'</div>'
+    ) if tiene_logo else ''
+
     html_content = f"""
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
+        {bloque_logo}
+
         <h2 style="color: #003366; text-align: center;">Viba-Web - Seguridad</h2>
-        <p>Hola <strong>{user.first_name}</strong>,</p>
+        <p>Hola <strong>{_nombre_saludo_usuario(user)}</strong>,</p>
         <p>Has solicitado desbloquear tu sesión activa y liberar tus asientos pendientes.</p>
         <p>Tu código de verificación es:</p>
         <div style="text-align: center; margin: 30px 0;">
@@ -2109,19 +2139,18 @@ def solicitar_desbloqueo_login(request):
     """
 
     try:
-        from django.core.mail import send_mail
-        send_mail(
+        enviar_correo_con_logo(
             subject='Código de desbloqueo de sesión - Viba-Web',
-            message=f'Hola {user.first_name},\n\nHas solicitado desbloquear tu sesión activa en Viba-Web.\nTu código de verificación es: {codigo}\n\nEste código expirará en 15 minutos.',
-            from_email=settings.DEFAULT_FROM_EMAIL,
+            message=f'Hola {_nombre_saludo_usuario(user)},\n\nHas solicitado desbloquear tu sesión activa en Viba-Web.\nTu código de verificación es: {codigo}\n\nEste código expirará en 15 minutos.',
+            html_content=html_content,
             recipient_list=[user.email],
-            html_message=html_content,
-            fail_silently=False,
+            from_email=obtener_remitente_correo(),
         )
         messages.success(request, "Te hemos enviado un código de desbloqueo a tu correo electrónico.")
     except Exception as e:
+        print(f"Error en solicitar_desbloqueo_login: {repr(e)}")
         messages.error(request, f"Error al enviar el correo: {str(e)}")
-        
+
     return redirect('core:confirmar_desbloqueo')
     
 def verificar_email(request):
@@ -3038,28 +3067,26 @@ def reenviar_codigo_verificacion(request):
     cliente.save()
     
     try:
-        from django.core.mail import send_mail
-        from django.conf import settings
-        from django.template.loader import render_to_string
-
         html_content = render_to_string('email_verificacion.html', {
             'user': user,
             'codigo': codigo,
-            'first_name': user.first_name,
+            'first_name': _nombre_saludo_usuario(user),
+            'mostrar_logo': obtener_ruta_archivo_logo() is not None,
+            'nombre_empresa': obtener_parametro('1', default='Viba-Web'),
         })
 
-        send_mail(
+        enviar_correo_con_logo(
             subject="Nuevo código de verificación - Viba-Web",
             message=f"Tu nuevo código de verificación es: {codigo}",
-            from_email=settings.DEFAULT_FROM_EMAIL,
+            html_content=html_content,
             recipient_list=[user.email],
-            html_message=html_content,
-            fail_silently=False,
+            from_email=obtener_remitente_correo(),
         )
 
         messages.success(request, f"Te hemos enviado un nuevo código a {user.email}. Revisa tu bandeja de entrada y la carpeta de spam.")
 
     except Exception as e:
+        print(f"Error en reenviar_codigo_verificacion: {repr(e)}")
         messages.error(request, f"No pudimos reenviar el correo. Intenta de nuevo en unos minutos. Error: {str(e)}")
     
     return redirect('core:verificar_email')
@@ -3188,14 +3215,20 @@ def reenviar_desbloqueo_view(request):
         request.session['desbloqueo_numeros'] = numeros
         request.session['desbloqueo_intentos'] = 2
         request.session['desbloqueo_seleccionados'] = []
-        
-        from django.core.mail import send_mail
-        from django.conf import settings
-        
+
+        nombre_empresa = obtener_parametro('1', default='Viba-Web')
+        tiene_logo = obtener_ruta_archivo_logo() is not None
+
+        bloque_logo = (
+            f'<div style="text-align: center; margin-bottom: 20px;">'
+            f'<img src="cid:logo_empresa" alt="{nombre_empresa}" style="max-height: 80px; max-width: 100%;">'
+            f'</div>'
+        ) if tiene_logo else ''
+
         html_content = f"""
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
-            <h2 style="color: #003366; text-align: center;">Viba-Web - Seguridad</h2>
-            <p>Hola <strong>{user.first_name}</strong>,</p>
+            {bloque_logo}
+            <p>Hola <strong>{_nombre_saludo_usuario(user)}</strong>,</p>
             <p>Se ha generado un nuevo código. Haga clic en estos dos números <strong>en este orden</strong>:</p>
             <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 30px 0;">
                 <tr>
@@ -3218,14 +3251,13 @@ def reenviar_desbloqueo_view(request):
             <p style="color: #666; font-size: 12px; text-align: center;">Viba-Web - Sistema de venta de boletos</p>
         </div>
         """
-        
-        send_mail(
+
+        enviar_correo_con_logo(
             subject='Nuevo código de seguridad - Viba-Web',
-            message=f'Hola {user.first_name},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
-            from_email=settings.DEFAULT_FROM_EMAIL,
+            message=f'Hola {_nombre_saludo_usuario(user)},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
+            html_content=html_content,
             recipient_list=[user.email],
-            html_message=html_content,
-            fail_silently=False,
+            from_email=obtener_remitente_correo(),
         )
         messages.info(request, "Se ha enviado un nuevo código a su correo.")
         
@@ -3281,15 +3313,23 @@ def solicitar_recuperacion_view(request):
         request.session['recuperacion_user_id'] = user.id
 
         try:
-            from django.core.mail import send_mail
-            from django.conf import settings
+            nombre_empresa = obtener_parametro('1', default='Viba-Web')
+            tiene_logo = obtener_ruta_archivo_logo() is not None
+
+            bloque_logo = (
+                f'<div style="text-align: center; margin-bottom: 20px;">'
+                f'<img src="cid:logo_empresa" alt="{nombre_empresa}" style="max-height: 80px; max-width: 100%;">'
+                f'</div>'
+            ) if tiene_logo else ''
 
             html_content = f"""
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
+                {bloque_logo}
+
                 <h2 style="color: #003366; text-align: center;">Viba-Web - Recuperación</h2>
-                <p>Hola <strong>{user.first_name}</strong>,</p>
+                <p>Hola <strong>{_nombre_saludo_usuario(user)}</strong>,</p>
                 <p>Ha solicitado recuperar su contraseña. Para verificar su identidad, haga clic en estos dos números <strong>en este orden</strong>:</p>
-                
+
                 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 30px 0;">
                     <tr>
                         <td align="center">
@@ -3317,16 +3357,17 @@ def solicitar_recuperacion_view(request):
             </div>
             """
 
-            send_mail(
+            enviar_correo_con_logo(
                 subject='Recuperación de contraseña - Viba-Web',
                 message=f'Hola {user.first_name},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
-                from_email=settings.DEFAULT_FROM_EMAIL,
+                html_content=html_content,
                 recipient_list=[user.email],
-                html_message=html_content,
-                fail_silently=False,
+                from_email=obtener_remitente_correo(),
             )
             messages.info(request, "Se ha enviado un correo con los números de verificación.")
+
         except Exception as e:
+            print(f"Error en solicitar_recuperacion_view: {repr(e)}")
             messages.warning(request, "No pudimos enviar el correo. Use 'Reenviar código'.")
 
         return render(request, 'verificar_recuperacion.html', {
@@ -3416,13 +3457,21 @@ def reenviar_recuperacion_view(request):
         request.session['recuperacion_intentos'] = 2
         request.session['recuperacion_seleccionados'] = []
 
-        from django.core.mail import send_mail
-        from django.conf import settings
+        nombre_empresa = obtener_parametro('1', default='Viba-Web')
+        tiene_logo = obtener_ruta_archivo_logo() is not None
+
+        bloque_logo = (
+            f'<div style="text-align: center; margin-bottom: 20px;">'
+            f'<img src="cid:logo_empresa" alt="{nombre_empresa}" style="max-height: 80px; max-width: 100%;">'
+            f'</div>'
+        ) if tiene_logo else ''
 
         html_content = f"""
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
+            {bloque_logo}
+
             <h2 style="color: #003366; text-align: center;">Viba-Web - Recuperación</h2>
-            <p>Hola <strong>{user.first_name}</strong>,</p>
+            <p>Hola <strong>{_nombre_saludo_usuario(user)}</strong>,</p>
             <p>Se ha generado un nuevo código. Haga clic en estos dos números <strong>en este orden</strong>:</p>
             <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 30px 0;">
                 <tr>
@@ -3446,23 +3495,22 @@ def reenviar_recuperacion_view(request):
         </div>
         """
 
-        send_mail(
+        enviar_correo_con_logo(
             subject='Nuevo código de recuperación - Viba-Web',
             message=f'Hola {user.first_name},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
-            from_email=settings.DEFAULT_FROM_EMAIL,
+            html_content=html_content,
             recipient_list=[user.email],
-            html_message=html_content,
-            fail_silently=False,
+            from_email=obtener_remitente_correo(),
         )
         messages.info(request, "Se ha enviado un nuevo código a su correo.")
-        
-        # ⭐ En lugar de redirigir, renderizamos verificar_recuperacion con los nuevos números
+
         return render(request, 'verificar_recuperacion.html', {
             'numeros': numeros,
             'intentos': 2,
             'seleccionados': [],
         })
-    except Exception:
+    except Exception as e:
+        print(f"Error en reenviar_recuperacion_view: {repr(e)}")
         messages.error(request, "No pudimos reenviar el correo. Intente de nuevo.")
         return redirect('core:password_reset')
 
@@ -3679,9 +3727,34 @@ def taquilla_liquidar(request):
                     messages.warning(request, "No hay boletos abordados (escaneados) para liquidar en este viaje.")
                     return redirect(f"{reverse('core:taquilla_liquidar')}?viaje_id={viaje_id}&origen={origen_id}&destino={destino_id}")
 
-                total_bruto_usd = sum((b.monto_tarifa_usd for b in todos_los_boletos), Decimal('0.00')).quantize(Decimal('0.01'))
+                if not todos_los_boletos.exists():
+                    messages.warning(request, "No hay boletos abordados (escaneados) para liquidar en este viaje.")
+                    return redirect(f"{reverse('core:taquilla_liquidar')}?viaje_id={viaje_id}&origen={origen_id}&destino={destino_id}")
+                
+                total_bruto_usd = Decimal('0.00')
+                total_comision_oficina = Decimal('0.00')
+
+                for b in todos_los_boletos:
+                    # Obtener la comisión histórica (guardada en el boleto)
+                    comision_boleto = obtener_comision_oficina_para_liquidacion(
+                        b, viaje, empleado.oficina
+                    )
+                    total_comision_oficina += comision_boleto
+                    
+                    # El bruto real es la tarifa MENOS la comisión histórica
+                    aporte_boleto = max(
+                        Decimal('0.00'),
+                        Decimal(str(b.monto_tarifa_usd or 0)) - comision_boleto
+                    )
+                    total_bruto_usd += aporte_boleto
+
+                total_bruto_usd = total_bruto_usd.quantize(Decimal('0.01'))
+                total_comision_oficina = total_comision_oficina.quantize(Decimal('0.01'))
+
+                # Calcular el % de la empresa sobre el bruto (que ya tiene la comisión restada)
                 total_bruto_bs = (total_bruto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
                 monto_empresa_usd = (total_bruto_usd * (porcentaje_empresa / Decimal('100'))).quantize(Decimal('0.01'))
+                
 
                 # Gastos Antes
                 gastos_antes_montos = request.POST.getlist('gasto_antes_monto[]')
@@ -3689,23 +3762,31 @@ def taquilla_liquidar(request):
                 total_gastos_antes = Decimal('0.00')
                 lista_gastos_antes = []
                 for i, concepto in enumerate(gastos_antes_conceptos):
+                    concepto_limpio = (concepto or '').strip()
+                    if not concepto_limpio or concepto_limpio == 'NUEVO':
+                        continue
                     raw_m = gastos_antes_montos[i] if i < len(gastos_antes_montos) else '0'
-                    val_m = Decimal(str(raw_m or '0').replace(',', '.')).quantize(Decimal('0.01'))
-                    if concepto.strip() and val_m > 0:
+                    val_m = _parsear_monto_decimal(raw_m)
+                    if val_m > 0:
                         total_gastos_antes += val_m
-                        lista_gastos_antes.append((concepto.strip(), val_m))
+                        lista_gastos_antes.append((concepto_limpio, val_m))
 
-                # Gastos Después
+                # Gastos Después (incluyendo flag de ingresos del socio para la 3.ª nota)
                 gastos_despues_montos = request.POST.getlist('gasto_despues_monto[]')
                 gastos_despues_conceptos = request.POST.getlist('gasto_despues_concepto[]')
+                gastos_despues_socios = request.POST.getlist('gasto_despues_socio[]')
                 total_gastos_despues = Decimal('0.00')
                 lista_gastos_despues = []
                 for i, concepto in enumerate(gastos_despues_conceptos):
+                    concepto_limpio = (concepto or '').strip()
+                    if not concepto_limpio or concepto_limpio == 'NUEVO':
+                        continue
                     raw_m = gastos_despues_montos[i] if i < len(gastos_despues_montos) else '0'
-                    val_m = Decimal(str(raw_m or '0').replace(',', '.')).quantize(Decimal('0.01'))
-                    if concepto.strip() and val_m > 0:
+                    val_m = _parsear_monto_decimal(raw_m)
+                    es_socio = (gastos_despues_socios[i] == '1') if i < len(gastos_despues_socios) else False
+                    if val_m > 0:
                         total_gastos_despues += val_m
-                        lista_gastos_despues.append((concepto.strip(), val_m))
+                        lista_gastos_despues.append((concepto_limpio, val_m, es_socio))
 
                 neto_usd = (total_bruto_usd - total_gastos_antes - monto_empresa_usd - total_gastos_despues).quantize(Decimal('0.01'))
                 neto_bs = (neto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
@@ -3713,16 +3794,16 @@ def taquilla_liquidar(request):
                 default_cond = ', '.join([c for c in [bus.conductor, bus.asistente] if c]) or 'No especificado'
 
                 obs_final = observacion
-                if porcentaje_empresa != porcentaje_default and f"% Empresa modificado manualmente" not in obs_final:
+                if porcentaje_empresa != porcentaje_default and "% Empresa modificado manualmente" not in obs_final:
                     aviso_pct = f"⚠️ % Empresa modificado manualmente: {porcentaje_empresa}% (Estándar: {porcentaje_default}%)"
                     obs_final = f"{obs_final}\n{aviso_pct}".strip() if obs_final else aviso_pct
 
                 if liq_existente:
-                    # ⭐ CONSERVAR EL NÚMERO DE LIQUIDACIÓN ORIGINAL Y ACTUALIZAR DATOS
                     numero_liq = liq_existente.numero_liquidacion
                     liq_existente.bus = bus
                     liq_existente.dueno = bus.empresa
                     liq_existente.conductores_nombres = conductores_nombres or default_cond
+                    liq_existente.tasa_bcv = tasa_bcv
                     liq_existente.total_bruto_usd = total_bruto_usd
                     liq_existente.total_bruto_bs = total_bruto_bs
                     liq_existente.porcentaje_empresa = porcentaje_empresa
@@ -3734,12 +3815,10 @@ def taquilla_liquidar(request):
                     liq_existente.observacion = obs_final
                     liq_existente.save()
 
-                    # Reemplazar gastos con los editados actualmente
                     liq_existente.gastos.all().delete()
                     liquidacion = liq_existente
                     mensaje_exito = f"Liquidación {numero_liq} actualizada exitosamente."
                 else:
-                    # ⭐ PRIMERA VEZ: GENERAR NUEVO CORRELATIVO
                     ultima_liq = Liquidacion.objects.filter(oficina_liquidacion=empleado.oficina).order_by('-id').first()
                     if ultima_liq and '-' in ultima_liq.numero_liquidacion:
                         try:
@@ -3757,6 +3836,7 @@ def taquilla_liquidar(request):
                         oficina_liquidacion=empleado.oficina,
                         dueno=bus.empresa,
                         conductores_nombres=conductores_nombres or default_cond,
+                        tasa_bcv=tasa_bcv,
                         total_bruto_usd=total_bruto_usd,
                         total_bruto_bs=total_bruto_bs,
                         porcentaje_empresa=porcentaje_empresa,
@@ -3771,10 +3851,21 @@ def taquilla_liquidar(request):
                     mensaje_exito = f"Liquidación {numero_liq} generada exitosamente."
 
                 for concepto, monto in lista_gastos_antes:
-                    GastoLiquidacion.objects.create(liquidacion=liquidacion, concepto=concepto, monto_usd=monto, tipo='antes')
+                    GastoLiquidacion.objects.create(
+                        liquidacion=liquidacion,
+                        concepto=concepto,
+                        monto_usd=monto,
+                        tipo='antes',
+                    )
 
-                for concepto, monto in lista_gastos_despues:
-                    GastoLiquidacion.objects.create(liquidacion=liquidacion, concepto=concepto, monto_usd=monto, tipo='despues')
+                for concepto, monto, es_socio in lista_gastos_despues:
+                    GastoLiquidacion.objects.create(
+                        liquidacion=liquidacion,
+                        concepto=concepto,
+                        monto_usd=monto,
+                        tipo='despues',
+                        pertenece_ingresos_socio=es_socio,
+                    )
 
                 # ⭐ GUARDAR BEBÉS / NIÑOS / NIÑAS SIN PASAJE SOLO PARA EL LISTÍN DE ESTA SALIDA
                 nombres_menores = request.POST.getlist('menor_nombre[]')
@@ -3941,11 +4032,17 @@ def api_datos_liquidacion(request):
 
         if liq_activa:
             for g in liq_activa.gastos.all():
-                gasto_item = {'concepto': g.concepto, 'monto_usd': float(g.monto_usd)}
                 if g.tipo == 'antes':
-                    gastos_antes_data.append(gasto_item)
+                    gastos_antes_data.append({
+                        'concepto': g.concepto,
+                        'monto_usd': float(g.monto_usd),
+                    })
                 else:
-                    gastos_despues_data.append(gasto_item)
+                    gastos_despues_data.append({
+                        'concepto': g.concepto,
+                        'monto_usd': float(g.monto_usd),
+                        'pertenece_ingresos_socio': bool(g.pertenece_ingresos_socio),
+                    })
 
         return JsonResponse({
             'ok': True,
@@ -4014,17 +4111,26 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
     liquidacion = get_object_or_404(Liquidacion, id=liquidacion_id, oficina_liquidacion=empleado.oficina)
     gastos = liquidacion.gastos.all().order_by('tipo', 'id')
 
-    boletos = Boleto.objects.filter(
-        viaje=liquidacion.viaje,
-        estado__in=['liquidado', 'usado']
-    ).select_related('asiento', 'transaccion', 'transaccion__oficina_venta').order_by('asiento__numero')
+    boletos = _filtrar_boletos_parametro_206(
+        Boleto.objects.filter(
+            viaje=liquidacion.viaje,
+            estado__in=['liquidado', 'usado']
+        ).select_related('asiento', 'transaccion', 'transaccion__oficina_venta').order_by('asiento__numero'),
+        liquidacion.viaje
+    )
 
-    tasa_liq = Decimal('0.00')
-    if liquidacion.total_bruto_usd > 0 and liquidacion.total_bruto_bs > 0:
-        tasa_liq = liquidacion.total_bruto_bs / liquidacion.total_bruto_usd
-    else:
-        tasa_liq = Decimal(str(obtener_parametro('107', default=0)))
+    # Tasa única de referencia para toda el acta y sus notas
+    tasa_liquidacion = liquidacion.tasa_bcv or Decimal("0.00")
+    if tasa_liquidacion <= 0 and liquidacion.total_bruto_usd and liquidacion.total_bruto_usd > 0:
+        tasa_liquidacion = (liquidacion.total_bruto_bs / liquidacion.total_bruto_usd).quantize(
+            Decimal("0.0001"), rounding=ROUND_HALF_UP
+        )
+    if tasa_liquidacion <= 0:
+        tasa_liquidacion = Decimal(str(obtener_parametro('107', default=0) or 0))
 
+    es_merida = es_expresos_merida(liquidacion.viaje)
+
+    total_bruto_neto_usd = Decimal('0.00')
     total_local_usd = Decimal('0.00')
     total_externo_usd = Decimal('0.00')
     seguro_local_usd = Decimal('0.00')
@@ -4032,15 +4138,40 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
     boletos_detalle = []
 
     for b in boletos:
+        tarifa_orig = Decimal(str(b.monto_tarifa_usd or '0.00')).quantize(
+            Decimal('0.01'), rounding=ROUND_HALF_UP
+        )
+        seguro_orig = Decimal(str(b.monto_seguro_usd or '0.00')).quantize(
+            Decimal('0.01'), rounding=ROUND_HALF_UP
+        )
+
+        if es_merida:
+            comision_ofic = obtener_comision_oficina_para_liquidacion(
+                b, liquidacion.viaje, oficina_fallback=liquidacion.oficina_liquidacion
+            )
+            aporte_tarifa_usd = max(Decimal('0.00'), tarifa_orig - comision_ofic).quantize(
+                Decimal('0.01'), rounding=ROUND_HALF_UP
+            )
+        else:
+            aporte_tarifa_usd = tarifa_orig
+
         oficina_tx = b.transaccion.oficina_venta if b.transaccion else None
         es_propio = (oficina_tx == liquidacion.oficina_liquidacion)
-        if es_propio:
-            total_local_usd += b.monto_tarifa_usd
-            seguro_local_usd += b.monto_seguro_usd
-        else:
-            total_externo_usd += b.monto_tarifa_usd
-            seguro_externo_usd += b.monto_seguro_usd
+        total_bruto_neto_usd += aporte_tarifa_usd
 
+        if es_propio:
+            total_local_usd += aporte_tarifa_usd
+            seguro_local_usd += seguro_orig
+        else:
+            total_externo_usd += aporte_tarifa_usd
+            seguro_externo_usd += seguro_orig
+            
+        # ⭐ Calcular comisión histórica del boleto (solo para Mérida/Aerovías)
+        comision_b = obtener_comision_oficina_para_liquidacion(b, liquidacion.viaje, liquidacion.oficina_liquidacion)
+        
+        # ⭐ Monto neto que se mostrará en la tirilla (tarifa - comisión)
+        tarifa_para_mostrar = b.monto_tarifa_usd - comision_b
+        
         boletos_detalle.append({
             'asiento': b.asiento.numero,
             'numero_boleto': b.numero_boleto or '—',
@@ -4048,18 +4179,75 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
             'cedula': b.pasajero_cedula,
             'oficina': oficina_tx.nombre if oficina_tx else 'Venta Web',
             'es_propio': es_propio,
-            'tarifa_usd': b.monto_tarifa_usd,
+            'tarifa_usd': tarifa_para_mostrar,  # ⭐ AHORA ES EL MONTO NETO
             'seguro_usd': b.monto_seguro_usd,
         })
 
-    seguro_local_bs = (seguro_local_usd * tasa_liq).quantize(Decimal('0.01')) if tasa_liq > 0 else Decimal('0.00')
-    seguro_externo_bs = (seguro_externo_usd * tasa_liq).quantize(Decimal('0.01')) if tasa_liq > 0 else Decimal('0.00')
+    total_bruto_neto_usd = total_bruto_neto_usd.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    total_bruto_neto_bs = (
+        (total_bruto_neto_usd * tasa_liquidacion).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if tasa_liquidacion > 0 else Decimal('0.00')
+    )
+    pct_empresa = Decimal(str(liquidacion.porcentaje_empresa or '0.00'))
+    monto_empresa_neto_usd = (
+        total_bruto_neto_usd * (pct_empresa / Decimal('100'))
+    ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    neto_a_pagar_neto_usd = (
+        total_bruto_neto_usd
+        - Decimal(str(liquidacion.total_gastos_antes_usd or '0.00'))
+        - monto_empresa_neto_usd
+        - Decimal(str(liquidacion.total_gastos_despues_usd or '0.00'))
+    ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    neto_a_pagar_neto_bs = (
+        (neto_a_pagar_neto_usd * tasa_liquidacion).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if tasa_liquidacion > 0 else Decimal('0.00')
+    )
+
+    seguro_local_bs = (seguro_local_usd * tasa_liquidacion).quantize(Decimal('0.01')) if tasa_liquidacion > 0 else Decimal('0.00')
+    seguro_externo_bs = (seguro_externo_usd * tasa_liquidacion).quantize(Decimal('0.01')) if tasa_liquidacion > 0 else Decimal('0.00')
     menores_listin = PasajeroListinMenor.objects.filter(viaje=liquidacion.viaje)
+
+    nombre_empresa = str(obtener_parametro('1', default='') or '').strip()
+    if not nombre_empresa:
+        nombre_empresa = (
+            getattr(getattr(liquidacion.oficina_liquidacion, 'empresa', None), 'nombre', None)
+            or liquidacion.oficina_liquidacion.nombre
+            or 'Viba-Web'
+        )
+    rif_empresa = str(obtener_parametro('2', default='') or '').strip()
+
+    gastos_despues_normales = [
+        g for g in gastos if g.tipo == 'despues' and not g.pertenece_ingresos_socio
+    ]
+    gastos_ingresos_socio = [
+        g for g in gastos if g.pertenece_ingresos_socio
+    ]
+    total_ingresos_socio_usd = sum(
+        (g.monto_usd for g in gastos_ingresos_socio), Decimal('0.00')
+    )
+
+    notas_requeridas = []
+    if seguro_local_usd > 0 or monto_empresa_neto_usd > 0:
+        notas_requeridas.append('seguro_pct')
+    if gastos_despues_normales:
+        notas_requeridas.append('despues')
+    if gastos_ingresos_socio:
+        notas_requeridas.append('socio')
+
+    numeros_notas = _asignar_numeros_notas_debito_oficina(
+        liquidacion,
+        notas_requeridas,
+    )
 
     return render(request, 'taquilla/liquidacion_detalle.html', {
         'liquidacion': liquidacion,
         'gastos': gastos,
         'boletos_detalle': boletos_detalle,
+        'total_bruto_neto_usd': total_bruto_neto_usd,
+        'total_bruto_neto_bs': total_bruto_neto_bs,
+        'monto_empresa_neto_usd': monto_empresa_neto_usd,
+        'neto_a_pagar_neto_usd': neto_a_pagar_neto_usd,
+        'neto_a_pagar_neto_bs': neto_a_pagar_neto_bs,
         'total_local_usd': total_local_usd,
         'total_externo_usd': total_externo_usd,
         'seguro_local_usd': seguro_local_usd,
@@ -4068,7 +4256,16 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'seguro_externo_bs': seguro_externo_bs,
         'menores_listin': menores_listin,
         'auto_imprimir_listin': request.GET.get('imprimir_listin') == '1',
+        'nombre_empresa': nombre_empresa,
+        'rif_empresa': rif_empresa,
         'logo_impresion_url': _resolver_url_logo('154', '150'),
+        'tasa_liquidacion': tasa_liquidacion,
+        'gastos_despues_normales': gastos_despues_normales,
+        'gastos_ingresos_socio': gastos_ingresos_socio,
+        'total_ingresos_socio_usd': total_ingresos_socio_usd,
+        'nota_seguro_pct_num': numeros_notas.get('seguro_pct'),
+        'nota_despues_num': numeros_notas.get('despues'),
+        'nota_socio_num': numeros_notas.get('socio'),
     })
     
         
@@ -4341,3 +4538,76 @@ def _resolver_url_logo(codigo_preferido='154', codigo_respaldo='150'):
 
     ruta_rel = logo_raw if '/' in logo_raw or '\\' in logo_raw else f"img/iconos/{logo_raw}"
     return static(ruta_rel.lstrip('/'))
+    
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+DOS_DECIMALES = Decimal("0.01")
+
+
+def _parsear_monto_decimal(valor_raw):
+    if valor_raw is None:
+        return Decimal("0.00")
+    texto = str(valor_raw).strip().replace("$", "").replace("Bs.", "").replace(" ", "")
+    if not texto:
+        return Decimal("0.00")
+    # Maneja formatos tipo "1.250,50" -> "1250.50", "1,250.50" -> "1250.50" o "15,00" -> "15.00"
+    if "," in texto and "." in texto:
+        if texto.rfind(",") > texto.rfind("."):
+            texto = texto.replace(".", "").replace(",", ".")
+        else:
+            texto = texto.replace(",", "")
+    elif "," in texto:
+        texto = texto.replace(",", ".")
+    try:
+        return Decimal(texto).quantize(DOS_DECIMALES, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        return Decimal("0.00")
+        
+def _asignar_numeros_notas_debito_oficina(liquidacion, notas_requeridas):
+    """
+    Devuelve {tipo_nota: numero_nota} para `liquidacion` usando el contador propio
+    de `liquidacion.oficina_liquidacion`.
+    - Las notas ya asignadas a esta liquidación conservan su número original.
+    - Solo se reserva correlativo nuevo si aparece un `tipo_nota` que esta
+      liquidación no tenía antes.
+    """
+    existentes = {
+        nd.tipo_nota: nd.numero_nota
+        for nd in NotaDebitoLiquidacion.objects.filter(liquidacion=liquidacion)
+    }
+
+    # Solo notas requeridas que aún no tienen número asignado en esta liquidación
+    faltantes = [t for t in notas_requeridas if t not in existentes]
+    if not faltantes:
+        return existentes
+
+    with transaction.atomic():
+        oficina_lock = Oficina.objects.select_for_update().get(
+            id=liquidacion.oficina_liquidacion_id
+        )
+        actual = int(oficina_lock.ultimo_numero_nota_debito or 0)
+
+        for tipo_nota in faltantes:
+            # Doble verificación dentro del lock por si hubo concurrencia
+            nd_existente = NotaDebitoLiquidacion.objects.filter(
+                liquidacion=liquidacion,
+                tipo_nota=tipo_nota,
+            ).first()
+            if nd_existente:
+                existentes[tipo_nota] = nd_existente.numero_nota
+                continue
+
+            actual += 1
+            nd = NotaDebitoLiquidacion.objects.create(
+                liquidacion=liquidacion,
+                oficina=oficina_lock,
+                tipo_nota=tipo_nota,
+                numero_nota=actual,
+            )
+            existentes[tipo_nota] = nd.numero_nota
+
+        if actual > int(oficina_lock.ultimo_numero_nota_debito or 0):
+            oficina_lock.ultimo_numero_nota_debito = actual
+            oficina_lock.save(update_fields=['ultimo_numero_nota_debito'])
+
+    return existentes

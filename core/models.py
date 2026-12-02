@@ -1,9 +1,15 @@
 from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
+from decimal import Decimal
 
 class Oficina(models.Model):
     """Oficinas de la empresa (terminales, agencias, etc.)"""
+    TIPO_COMISION_OFICINA_CHOICES = [
+        ('', 'Sin comisión'),
+        ('fijo', 'Monto fijo (USD)'),
+        ('porcentaje', 'Porcentaje (%)'),
+    ]
     codigo = models.CharField(max_length=10, unique=True, verbose_name="Código")
     nombre = models.CharField(max_length=100, verbose_name="Nombre")
     direccion = models.TextField(blank=True, verbose_name="Dirección")
@@ -22,6 +28,41 @@ class Oficina(models.Model):
         max_length=1,
         default='A',
         verbose_name="Letra actual de maleta"
+    )
+    
+    ultimo_numero_nota_debito = models.PositiveIntegerField(
+        default=0,
+        verbose_name="Último número de nota de débito"
+    )
+
+    tipo_comision_oficina = models.CharField(
+        max_length=15,
+        choices=TIPO_COMISION_OFICINA_CHOICES,
+        blank=True,
+        default='',
+        verbose_name="Tipo comisión oficina",
+        help_text="Define si la comisión de oficina se calcula como monto fijo en USD o porcentaje del pasaje."
+    )
+    valor_comision_oficina = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        verbose_name="Valor comisión oficina",
+        help_text="Monto en USD (si es fijo) o porcentaje (si es porcentaje) a descontar por boleto."
+    )
+    monto_minimo_comision_oficina_usd = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        verbose_name="Monto mínimo sin comisión (USD)",
+        help_text="Si la tarifa del boleto es menor o igual a este monto (ej. 15.00), no se cobra comisión de oficina."
+    )
+    
+    comision_oficina_usd = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        verbose_name="Comisión de oficina al liquidar (USD)",
     )
 
     class Meta:
@@ -528,6 +569,11 @@ class Boleto(models.Model):
     liberado_por = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name='boletos_liberados', verbose_name="Liberado por")
     
     observacion = models.CharField(max_length=200, blank=True, verbose_name="Observación")
+        
+    # Comisión de oficina
+    comision_oficina_tipo = models.CharField(max_length=15, blank=True, default='')
+    comision_oficina_valor= models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    comision_oficina_monto_usd= models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
 
     class Meta:
         verbose_name = "Boleto"
@@ -982,6 +1028,7 @@ class GastoLiquidacion(models.Model):
     concepto = models.CharField(max_length=100, verbose_name="Concepto")
     monto_usd = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Monto USD")
     tipo = models.CharField(max_length=10, choices=TIPOS, default='antes', verbose_name="Tipo")
+    pertenece_ingresos_socio = models.BooleanField(default=False, verbose_name="Pertenece a los ingresos del socio")
     
     class Meta:
         verbose_name = "Gasto de Liquidación"
@@ -1037,3 +1084,45 @@ class PasajeroListinMenor(models.Model):
 
     def __str__(self):
         return f"{self.nombre_apellido} (Viaje {self.viaje_id})"
+        
+class NotaDebitoLiquidacion(models.Model):
+    """Correlativo persistente de notas de débito por oficina y liquidación"""
+    TIPOS_NOTA = [
+        ('seguro_pct', 'Nota Seguro y % Empresa'),
+        ('despues', 'Nota Descuentos Después del %'),
+        ('socio', 'Nota Ingresos del Socio (Post-%)'),
+    ]
+
+    liquidacion = models.ForeignKey(
+        Liquidacion,
+        on_delete=models.CASCADE,
+        related_name='notas_debito',
+        verbose_name="Liquidación"
+    )
+    oficina = models.ForeignKey(
+        Oficina,
+        on_delete=models.PROTECT,
+        related_name='notas_debito_emitidas',
+        verbose_name="Oficina"
+    )
+    tipo_nota = models.CharField(
+        max_length=20,
+        choices=TIPOS_NOTA,
+        verbose_name="Tipo de nota"
+    )
+    numero_nota = models.PositiveIntegerField(
+        verbose_name="Número de Nota de Débito"
+    )
+    fecha_emision = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Nota de Débito de Liquidación"
+        verbose_name_plural = "Notas de Débito de Liquidación"
+        ordering = ['numero_nota']
+        unique_together = [
+            ('liquidacion', 'tipo_nota'),
+            ('oficina', 'numero_nota'),
+        ]
+
+    def __str__(self):
+        return f"ND #{self.numero_nota} ({self.oficina.codigo} - {self.liquidacion.numero_liquidacion})"

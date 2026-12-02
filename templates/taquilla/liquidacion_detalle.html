@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load humanize %}
+{% load humanize moneda_tags %}
 
 {% block title %}Acta de Liquidación {{ liquidacion.numero_liquidacion }}{% endblock %}
 
@@ -10,10 +10,28 @@
         display: none;
     }
 
+    /* Estilos compactos en pantalla para carta */
+    .vista-carta .tabla-boletos-compacta th,
+    .vista-carta .tabla-boletos-compacta td {
+        padding: 0.22rem 0.45rem;
+        font-size: 0.84rem;
+        vertical-align: middle;
+    }
+
     @media print {
+        @page {
+            margin: 0;
+        }
         .no-print { display: none !important; }
-        body { background: white !important; font-size: 12px; margin: 0; padding: 0; }
-        .card { border: 1px solid #ddd !important; box-shadow: none !important; }
+        body { background: white !important; margin: 0; padding: 0; overflow: visible !important; }
+
+        main.container {
+            margin: 0 !important;
+            padding: 0 !important;
+            max-width: 100% !important;
+            width: 100% !important;
+        }
+
         .marca-agua {
             position: fixed;
             top: 50%;
@@ -28,71 +46,141 @@
         /* MODO LISTÍN */
         body.modo-listin .container,
         body.modo-listin .ticket-80mm,
-        body.modo-listin .marca-agua {
+        body.modo-listin .marca-agua,
+        body.modo-listin .vista-carta,
+        body.modo-listin .notas-debito-media-carta {
             display: none !important;
         }
         body.modo-listin .bloque-listin {
             display: block !important;
-            padding: 10px 16px;
+            padding: 6px 10px;
         }
 
-        /* MODO CARTA (por defecto): Acta en carta + cada Nota de Débito en media carta */
+        /* MODO CARTA (por defecto) */
         body:not(.modo-80mm):not(.modo-listin) .ticket-80mm,
         body:not(.modo-80mm):not(.modo-listin) .bloque-listin {
             display: none !important;
         }
+        body:not(.modo-80mm):not(.modo-listin) .vista-carta .tabla-boletos-compacta th,
+        body:not(.modo-80mm):not(.modo-listin) .vista-carta .tabla-boletos-compacta td {
+            padding: 1.5px 5px !important;
+            font-size: 10px !important;
+            line-height: 1.15 !important;
+        }
         body:not(.modo-80mm):not(.modo-listin) .nota-debito-media-carta {
             page-break-inside: avoid;
             break-inside: avoid;
-            page-break-after: always;
-            break-after: always;
-            height: 135mm;
+            height: 130mm;
             box-sizing: border-box;
             padding: 10px 14px;
             border: 1px solid #333;
             background: #fff;
+            margin-bottom: 6mm;
         }
         body:not(.modo-80mm):not(.modo-listin) .nota-debito-media-carta:first-of-type {
             page-break-before: always;
             break-before: always;
         }
-        body:not(.modo-80mm):not(.modo-listin) .nota-debito-media-carta:last-child {
-            page-break-after: auto;
-            break-after: auto;
+        body:not(.modo-80mm):not(.modo-listin) .nota-debito-media-carta:not(:last-child) {
+            page-break-after: always;
+            break-after: always;
         }
 
-        /* MODO 80MM: Tirilla térmica (liquidación + notas de débito en 80mm) */
-        body.modo-80mm .container,
-        body.modo-80mm .bloque-listin,
-        body.modo-80mm .marca-agua {
+        /* ⭐ MODO 80MM: Tirilla térmica */
+        body.modo-80mm > *:not(.ticket-80mm):not(script):not(style) {
             display: none !important;
         }
+
         body.modo-80mm .ticket-80mm {
             display: block !important;
-            width: 72mm;
-            max-width: 72mm;
-            margin: 0 auto;
-            padding: 2mm;
-            font-family: 'Courier New', Courier, monospace;
-            font-size: 10.5px;
-            line-height: 1.25;
-            color: #000;
-            background: #fff;
+            position: static !important;
+            visibility: visible !important;
+            width: 72mm !important;
+            max-width: 72mm !important;
+            margin: 0 auto !important;
+            padding: 1mm 2mm !important;
+            font-family: 'Arial Black', 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace !important;
+            font-size: 10px !important;
+            font-weight: 700 !important;
+            line-height: 1.2 !important;
+            color: #000000 !important;
+            background: #ffffff !important;
+            font-variant-numeric: tabular-nums;
+            -webkit-font-smoothing: none !important;
+            text-rendering: geometricPrecision !important;
+            height: auto !important;
         }
+
+        body.modo-80mm .ticket-80mm * {
+            visibility: visible !important;
+            color: #000000 !important;
+            font-weight: 700 !important;
+            -webkit-font-smoothing: none !important;
+        }
+
+        body.modo-80mm .ticket-80mm .fila-kv,
+        body.modo-80mm .ticket-80mm .fila-boleto {
+            font-size: 10px !important;
+            font-weight: 700 !important;
+            line-height: 1.2 !important;
+            padding: 1.5px 0 !important;
+        }
+
+        body.modo-80mm .ticket-80mm .boleto-izq,
+        body.modo-80mm .ticket-80mm .boleto-der {
+            color: #000000 !important;
+            font-weight: 700 !important;
+        }
+
         .ticket-80mm .sep {
             border-top: 1px dashed #000;
-            margin: 5px 0;
+            margin: 3px 0;
         }
         .ticket-80mm .sep-doble {
             border-top: 1px solid #000;
             border-bottom: 1px solid #000;
-            height: 3px;
-            margin: 5px 0;
+            height: 2px;
+            margin: 3px 0;
         }
-        .ticket-80mm .corte-nota {
-            page-break-before: always;
-            break-before: always;
-            padding-top: 4mm;
+        .ticket-80mm .fila-kv {
+            display: flex;
+            justify-content: space-between;
+            gap: 4px;
+        }
+        .ticket-80mm .fila-boleto {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            font-size: 9.5px;
+            line-height: 1.15;
+            padding: 1px 0;
+        }
+        .ticket-80mm .boleto-izq {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 52mm;
+        }
+        .ticket-80mm .boleto-der {
+            white-space: nowrap;
+            text-align: right;
+            font-weight: bold;
+        }
+
+        /* Corte de impresora antes de cada nota de débito y al final de la última */
+        body.modo-80mm .ticket-80mm .nota-80mm {
+            page-break-before: always !important;
+            break-before: page !important;
+            margin-top: 0 !important;
+            padding-top: 2mm !important;
+            border-top: none !important;
+        }
+
+        body.modo-80mm .ticket-80mm .corte-final-80mm {
+            page-break-before: always !important;
+            break-before: page !important;
+            height: 1px;
+            overflow: hidden;
         }
     }
 </style>
@@ -134,75 +222,85 @@
     <!-- Acta de Liquidación (Carta) -->
     <div class="card shadow-sm vista-carta">
         <div class="card-body p-4">
-            <!-- Encabezado -->
-            <div class="row mb-4">
-                <div class="col-md-6">
-                    {% if logo_impresion_url %}
-                        <img src="{{ logo_impresion_url }}" height="60" class="mb-2" alt="Logo empresa">
-                    {% endif %}
-                    <h4 class="fw-bold" style="color: #003366;">ACTA DE LIQUIDACIÓN</h4>
-                    <p class="mb-0"><strong>N°:</strong> {{ liquidacion.numero_liquidacion }}</p>
-                    <p class="mb-0"><strong>Fecha:</strong> {{ liquidacion.fecha_liquidacion|date:"d/m/Y h:i A" }}</p>
-                    <small class="text-muted" style="font-size: 0.72rem;">Imp: <span id="contador-impresiones">{{ liquidacion.veces_impreso }}</span></small>
+            <div class="row mb-3 align-items-start">
+                <div class="col-md-7">
+                    <div class="d-flex align-items-center gap-3 mb-2">
+                        {% if logo_impresion_url %}
+                            <img src="{{ logo_impresion_url }}" height="56" alt="{{ nombre_empresa }}" style="object-fit: contain;">
+                        {% endif %}
+                        <div>
+                            <div class="fw-bold text-uppercase" style="color: #003366; font-size: 1.05rem; line-height: 1.2;">
+                                {{ nombre_empresa }}
+                            </div>
+                            {% if rif_empresa %}
+                                <div class="small text-muted">RIF: {{ rif_empresa }}</div>
+                            {% endif %}
+                            <div class="small text-muted">Oficina: {{ liquidacion.oficina_liquidacion.nombre }} ({{ liquidacion.oficina_liquidacion.codigo }})</div>
+                        </div>
+                    </div>
+                    <h5 class="fw-bold mb-1" style="color: #003366;">ACTA DE LIQUIDACIÓN DE BOLETOS</h5>
+                    <p class="mb-0 small">
+                        <strong>N°:</strong> {{ liquidacion.numero_liquidacion }} &nbsp;|&nbsp;
+                        <strong>Fecha:</strong> {{ liquidacion.fecha_liquidacion|date:"d/m/Y h:i A" }}
+                    </p>
                 </div>
-                <div class="col-md-6 text-end">
+                <div class="col-md-5 text-end">
                     {% if liquidacion.estado == 'anulada' %}
                         <span class="badge bg-danger fs-6">ANULADA</span>
                     {% else %}
                         <span class="badge bg-success fs-6">ACTIVA</span>
                     {% endif %}
+                    <div class="text-muted mt-1" style="font-size: 0.72rem;">
+                        Imp: <span id="contador-impresiones">{{ liquidacion.veces_impreso }}</span>
+                    </div>
                 </div>
             </div>
 
-            <!-- Datos del Viaje -->
-            <div class="row mb-4">
+            <div class="row mb-3">
                 <div class="col-md-6">
-                    <table class="table table-sm">
-                        <tr><th>Bus:</th><td>{{ liquidacion.bus.placa }} ({{ liquidacion.bus.modelo }})</td></tr>
-                        <tr><th>N° Interno:</th><td>{{ liquidacion.bus.numero_bus|default:"—" }}</td></tr>
-                        <tr><th>Dueño:</th><td>{{ liquidacion.dueno.nombre }}</td></tr>
+                    <table class="table table-sm mb-0">
+                        <tr><th>Unidad / Bus:</th><td>{{ liquidacion.bus.numero_bus|default:"—" }} ({{ liquidacion.bus.placa }}{% if liquidacion.bus.modelo %} - {{ liquidacion.bus.modelo }}{% endif %})</td></tr>
+                        <tr><th>Participante / Dueño:</th><td>{{ liquidacion.dueno.nombre }}</td></tr>
                         <tr><th>Cédula / RIF:</th><td>{{ liquidacion.dueno.cedula|default:"—" }}</td></tr>
                         <tr><th>Conductores:</th><td>{{ liquidacion.conductores_nombres }}</td></tr>
                     </table>
                 </div>
                 <div class="col-md-6">
-                    <table class="table table-sm">
-                        <tr><th>Oficina Liquidadora:</th><td>{{ liquidacion.oficina_liquidacion.nombre }} ({{ liquidacion.oficina_liquidacion.codigo }})</td></tr>
+                    <table class="table table-sm mb-0">
+                        <tr><th>Origen:</th><td>{{ liquidacion.oficina_liquidacion.nombre }} ({{ liquidacion.oficina_liquidacion.codigo }})</td></tr>
                         <tr><th>Ruta:</th><td>{{ liquidacion.viaje.ruta.nombre }}</td></tr>
                         {% if liquidacion.viaje.ruta.destino_final %}
                         <tr><th>Destino Final:</th><td>{{ liquidacion.viaje.ruta.destino_final }}</td></tr>
                         {% endif %}
-                        <tr><th>Fecha del Viaje:</th><td>{{ liquidacion.viaje.fecha|date:"d/m/Y" }} - {{ liquidacion.viaje.hora|time:"h:i A" }}</td></tr>
+                        <tr><th>Fecha y Hora Viaje:</th><td>{{ liquidacion.viaje.fecha|date:"d/m/Y" }} - {{ liquidacion.viaje.hora|time:"h:i A" }}</td></tr>
                         <tr><th>Liquidado por:</th><td>{{ liquidacion.liquidado_por.get_full_name|default:liquidacion.liquidado_por.username }}</td></tr>
                     </table>
                 </div>
             </div>
 
-            <hr>
+            <hr class="my-2">
 
-            <!-- Totales -->
-            <div class="row mb-3">
+            <div class="row mb-2">
                 <div class="col-md-3 text-center">
-                    <p class="text-muted mb-1 small">Total Bruto Tarifa (USD)</p>
-                    <h4 class="fw-bold text-primary">${{ liquidacion.total_bruto_usd|floatformat:2 }}</h4>
+                    <p class="text-muted mb-0 small">Total Bruto Tarifa (USD)</p>
+                    <h4 class="fw-bold text-primary mb-0">${{ total_bruto_neto_usd|floatformat:2 }}</h4>
                 </div>
                 <div class="col-md-3 text-center">
-                    <p class="text-muted mb-1 small">Total Bruto (Bs.)</p>
-                    <h4 class="fw-bold">Bs. {{ liquidacion.total_bruto_bs|floatformat:2 }}</h4>
+                    <p class="text-muted mb-0 small">Total Bruto (Bs.)</p>
+                    <h4 class="fw-bold mb-0">Bs. {{ total_bruto_neto_bs|floatformat:2 }}</h4>
                 </div>
                 <div class="col-md-3 text-center">
-                    <p class="text-muted mb-1 small">% Empresa ({{ liquidacion.porcentaje_empresa }}%)</p>
-                    <h4 class="fw-bold">${{ liquidacion.monto_porcentaje_empresa_usd|floatformat:2 }}</h4>
+                    <p class="text-muted mb-0 small">% Empresa ({{ liquidacion.porcentaje_empresa }}%)</p>
+                    <h4 class="fw-bold mb-0">${{ monto_empresa_neto_usd|floatformat:2 }}</h4>
                 </div>
                 <div class="col-md-3 text-center">
-                    <p class="text-muted mb-1 small">Neto a Pagar Dueño</p>
-                    <h4 class="fw-bold text-success">${{ liquidacion.neto_a_pagar_usd|floatformat:2 }}</h4>
-                    <small class="text-muted">Bs. {{ liquidacion.neto_a_pagar_bs|floatformat:2 }}</small>
+                    <p class="text-muted mb-0 small">Neto a Pagar Dueño</p>
+                    <h4 class="fw-bold text-success mb-0">${{ neto_a_pagar_neto_usd|floatformat:2 }}</h4>
+                    <small class="text-muted">Bs. {{ neto_a_pagar_neto_bs|floatformat:2 }}</small>
                 </div>
             </div>
 
-            <!-- Desglose de Caja y Seguros (100% Empresa) -->
-            <div class="row g-2 mb-4 small">
+            <div class="row g-2 mb-3 small">
                 <div class="col-md-6">
                     <div class="border rounded p-2 bg-light">
                         <div class="d-flex justify-content-between">
@@ -229,13 +327,10 @@
                 </div>
             </div>
 
-            <hr>
-
-            <!-- Tabla de Gastos -->
-            <div class="row mb-4">
+            <div class="row mb-3">
                 <div class="col-md-6">
-                    <h6 class="fw-bold text-primary">Gastos Administrativos (Antes del %)</h6>
-                    <table class="table table-sm table-bordered">
+                    <h6 class="fw-bold text-primary mb-1">Gastos Administrativos (Antes del %)</h6>
+                    <table class="table table-sm table-bordered mb-0">
                         <thead class="table-light">
                             <tr><th>Concepto</th><th class="text-end">Monto USD</th></tr>
                         </thead>
@@ -261,8 +356,8 @@
                     </table>
                 </div>
                 <div class="col-md-6">
-                    <h6 class="fw-bold text-danger">Descuentos de Salida (Después del %)</h6>
-                    <table class="table table-sm table-bordered">
+                    <h6 class="fw-bold text-danger mb-1">Descuentos de Salida (Después del %)</h6>
+                    <table class="table table-sm table-bordered mb-0">
                         <thead class="table-light">
                             <tr><th>Concepto</th><th class="text-end">Monto USD</th></tr>
                         </thead>
@@ -289,76 +384,82 @@
                 </div>
             </div>
 
-            <!-- Desglose de Pasajeros Liquidados (SOLO BOLETOS, SIN MENORES) -->
             {% if boletos_detalle %}
-            <h6 class="fw-bold text-dark">Detalle de Pasajeros Liquidados ({{ boletos_detalle|length }})</h6>
-            <div class="table-responsive mb-3">
-                <table class="table table-sm table-bordered">
+            <h6 class="fw-bold text-dark mb-1">Detalle de Boletos Liquidados ({{ boletos_detalle|length }})</h6>
+            <div class="table-responsive mb-2">
+                <table class="table table-sm table-bordered tabla-boletos-compacta mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th>Asiento</th>
-                            <th>Boleto</th>
-                            <th>Pasajero</th>
-                            <th>Cédula</th>
-                            <th>Oficina Venta</th>
-                            <th class="text-end">Tarifa USD</th>
+                            <th style="width: 14%;">Serial</th>
+                            <th style="width: 7%;">As.</th>
+                            <th style="width: 33%;">Pasajero</th>
+                            <th style="width: 14%;">Cédula</th>
+                            <th style="width: 20%;">Oficina Venta</th>
+                            <th style="width: 12%;" class="text-end">Monto USD</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for b in boletos_detalle %}
                         <tr>
+                            <td class="font-monospace">{{ b.numero_boleto }}</td>
                             <td>{{ b.asiento }}</td>
-                            <td>{{ b.numero_boleto }}</td>
                             <td>{{ b.pasajero }}</td>
                             <td>{{ b.cedula }}</td>
                             <td>{% if b.es_propio %}{{ b.oficina }}{% else %}<strong>* {{ b.oficina }}</strong>{% endif %}</td>
-                            <td class="text-end">${{ b.tarifa_usd|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">${{ b.tarifa_usd|floatformat:2 }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
+                {% if total_externo_usd > 0 %}
+                <div class="text-muted mt-1" style="font-size: 0.74rem;">
+                    <strong>*</strong> Boleto vendido por Web u otra oficina (cobro ingresado fuera de esta taquilla).
+                </div>
+                {% endif %}
             </div>
             {% endif %}
 
-            <!-- Observaciones -->
             {% if liquidacion.observacion %}
-                <div class="mt-3">
-                    <h6 class="fw-bold">Observaciones:</h6>
-                    <p class="text-muted">{{ liquidacion.observacion|linebreaks }}</p>
+                <div class="mt-2 small">
+                    <strong>Observaciones:</strong>
+                    <span class="text-muted">{{ liquidacion.observacion|linebreaksbr }}</span>
                 </div>
             {% endif %}
 
-            <!-- Firmas -->
-            <div class="row mt-5">
+            <div class="row mt-4 pt-2">
                 <div class="col-md-6 text-center">
-                    <div style="border-top: 1px solid #333; padding-top: 5px;">
+                    <div style="border-top: 1px solid #333; padding-top: 4px; width: 80%; margin: 0 auto;">
                         <small><strong>Firma del Taquillero</strong></small>
                     </div>
                 </div>
                 <div class="col-md-6 text-center">
-                    <div style="border-top: 1px solid #333; padding-top: 5px;">
+                    <div style="border-top: 1px solid #333; padding-top: 4px; width: 80%; margin: 0 auto;">
                         <small><strong>Firma del Dueño / Conductor</strong></small>
                     </div>
                 </div>
             </div>
 
-            <!-- Pie de impresión (fecha y hora actual de impresión) -->
-            <div class="text-muted text-end mt-3" style="font-size: 0.72rem;">
+            <div class="text-muted text-end mt-2" style="font-size: 0.72rem;">
                 Impreso el: <span class="fecha-hora-impresion-copia">{% now "d/m/Y h:i:s A" %}</span>
             </div>
         </div>
     </div>
 
-    <!-- Notas de Débito en Media Carta (al imprimir en modo Carta) -->
     {% if liquidacion.gastos.all %}
     <div class="notas-debito-media-carta mt-4">
         {% for gasto in liquidacion.gastos.all %}
         <div class="nota-debito-media-carta d-flex flex-column justify-content-between">
             <div>
                 <div class="d-flex justify-content-between border-bottom pb-1 mb-2">
-                    <div>
-                        <div class="fw-bold">NOTA DE DÉBITO</div>
-                        <small>Liq. N°: <strong>{{ liquidacion.numero_liquidacion }}</strong></small>
+                    <div class="d-flex align-items-center gap-2">
+                        {% if logo_impresion_url %}
+                            <img src="{{ logo_impresion_url }}" height="34" alt="{{ nombre_empresa }}" style="object-fit: contain;">
+                        {% endif %}
+                        <div>
+                            <div class="fw-bold small text-uppercase">{{ nombre_empresa }}</div>
+                            <div class="fw-bold">NOTA DE DÉBITO</div>
+                            <small>Liq. N°: <strong>{{ liquidacion.numero_liquidacion }}</strong></small>
+                        </div>
                     </div>
                     <div class="text-end small">
                         <div><strong>N°:</strong> {{ gasto.id }}</div>
@@ -394,16 +495,19 @@
 </div>
 
 <!-- ========================================================= -->
-<!-- BLOQUE LISTÍN DE PASAJEROS (MISMO N° DE LIQUIDACIÓN)       -->
+<!-- BLOQUE LISTÍN DE PASAJEROS                                -->
 <!-- ========================================================= -->
 <div class="bloque-listin" id="bloque-listin">
     <div class="d-flex justify-content-between align-items-start border-bottom pb-2 mb-3">
-        <div>
+        <div class="d-flex align-items-center gap-2">
             {% if logo_impresion_url %}
-                <img src="{{ logo_impresion_url }}" height="42" class="mb-1" alt="Logo empresa">
+                <img src="{{ logo_impresion_url }}" height="42" alt="{{ nombre_empresa }}" style="object-fit: contain;">
             {% endif %}
-            <h5 class="fw-bold mb-0">LISTÍN DE PASAJEROS</h5>
-            <div><strong>Listín / Liq. N°:</strong> {{ liquidacion.numero_liquidacion }}</div>
+            <div>
+                <div class="fw-bold small text-uppercase">{{ nombre_empresa }}</div>
+                <h5 class="fw-bold mb-0">LISTÍN DE PASAJEROS</h5>
+                <div><strong>Listín / Liq. N°:</strong> {{ liquidacion.numero_liquidacion }}</div>
+            </div>
         </div>
         <div class="text-end small">
             <div><strong>Fecha Viaje:</strong> {{ liquidacion.viaje.fecha|date:"d/m/Y" }} - {{ liquidacion.viaje.hora|time:"h:i A" }}</div>
@@ -454,16 +558,21 @@
 </div>
 
 <!-- ========================================================= -->
-<!-- BLOQUE TÉRMICO 80MM (LIQUIDACIÓN + NOTAS DE DÉBITO)       -->
+<!-- BLOQUE TÉRMICO 80MM CORTO (ESTILO VFP)                     -->
 <!-- ========================================================= -->
+{% block printable_extra %}
 <div class="ticket-80mm" id="ticket-80mm">
     {% if logo_impresion_url %}
-        <div style="text-align: center; margin-bottom: 4px;">
-            <img src="{{ logo_impresion_url }}" alt="Logo empresa" style="max-height: 40px; max-width: 100%; object-fit: contain; filter: grayscale(100%) contrast(160%);">
+        <div style="text-align: center; margin-bottom: 3px;">
+            <img src="{{ logo_impresion_url }}" alt="{{ nombre_empresa }}" style="max-height: 36px; max-width: 100%; object-fit: contain; filter: grayscale(100%) contrast(160%);">
         </div>
     {% endif %}
     <div style="text-align: center; font-weight: bold;">
-        <div>ACTA DE LIQUIDACION</div>
+        <div>{{ nombre_empresa|upper }}</div>
+        {% if rif_empresa %}
+            <div style="font-weight: normal; font-size: 9.5px;">RIF: {{ rif_empresa }}</div>
+        {% endif %}
+        <div style="margin-top: 2px;">LIQUIDACION DE BOLETOS</div>
         <div>Nro: {{ liquidacion.numero_liquidacion }}</div>
         {% if liquidacion.estado == 'anulada' %}
             <div>*** ANULADA ***</div>
@@ -472,99 +581,117 @@
 
     <div class="sep"></div>
     <div><strong>Fecha Liq:</strong> {{ liquidacion.fecha_liquidacion|date:"d/m/Y h:i A" }}</div>
-    <div><strong>Oficina:</strong> {{ liquidacion.oficina_liquidacion.nombre }} ({{ liquidacion.oficina_liquidacion.codigo }})</div>
-    <div><strong>Ruta:</strong> {{ liquidacion.viaje.ruta.nombre }}</div>
-    {% if liquidacion.viaje.ruta.destino_final %}
-        <div><strong>Destino:</strong> {{ liquidacion.viaje.ruta.destino_final }}</div>
-    {% endif %}
-    <div><strong>Salida:</strong> {{ liquidacion.viaje.fecha|date:"d/m/Y" }} {{ liquidacion.viaje.hora|time:"h:i A" }}</div>
-    <div><strong>Bus:</strong> {{ liquidacion.bus.numero_bus|default:"-" }} / {{ liquidacion.bus.placa }}</div>
-    <div><strong>Dueno:</strong> {{ liquidacion.dueno.nombre }}</div>
-    <div><strong>Cond.:</strong> {{ liquidacion.conductores_nombres }}</div>
-    <div><strong>Cajero:</strong> {{ liquidacion.liquidado_por.get_full_name|default:liquidacion.liquidado_por.username }}</div>
-
-    <div class="sep-doble"></div>
-    <div style="display:flex; justify-content:space-between;">
-        <span>Bruto USD:</span>
-        <strong>${{ liquidacion.total_bruto_usd|floatformat:2 }}</strong>
-    </div>
-    <div style="display:flex; justify-content:space-between;">
-        <span>Bruto Bs.:</span>
-        <strong>{{ liquidacion.total_bruto_bs|floatformat:2 }}</strong>
-    </div>
-    <div style="display:flex; justify-content:space-between;">
-        <span>% Emp. ({{ liquidacion.porcentaje_empresa }}%):</span>
-        <span>${{ liquidacion.monto_porcentaje_empresa_usd|floatformat:2 }}</span>
-    </div>
-
-    <div class="sep"></div>
-    <div style="font-weight: bold;">GASTOS ANTES DEL %:</div>
-    {% for gasto in liquidacion.gastos.all %}
-        {% if gasto.tipo == 'antes' %}
-            <div style="display:flex; justify-content:space-between;">
-                <span>{{ gasto.concepto }}</span>
-                <span>${{ gasto.monto_usd|floatformat:2 }}</span>
-            </div>
-        {% endif %}
-    {% endfor %}
-    <div style="display:flex; justify-content:space-between; font-weight:bold;">
-        <span>Total Antes:</span>
-        <span>${{ liquidacion.total_gastos_antes_usd|floatformat:2 }}</span>
-    </div>
-
-    <div class="sep"></div>
-    <div style="font-weight: bold;">DESCUENTOS DESPUES DEL %:</div>
-    {% for gasto in liquidacion.gastos.all %}
-        {% if gasto.tipo == 'despues' %}
-            <div style="display:flex; justify-content:space-between;">
-                <span>{{ gasto.concepto }}</span>
-                <span>${{ gasto.monto_usd|floatformat:2 }}</span>
-            </div>
-        {% endif %}
-    {% endfor %}
-    <div style="display:flex; justify-content:space-between; font-weight:bold;">
-        <span>Total Despues:</span>
-        <span>${{ liquidacion.total_gastos_despues_usd|floatformat:2 }}</span>
-    </div>
-
-    <div class="sep-doble"></div>
-    <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:12px;">
-        <span>NETO USD:</span>
-        <span>${{ liquidacion.neto_a_pagar_usd|floatformat:2 }}</span>
-    </div>
-    <div style="display:flex; justify-content:space-between; font-weight:bold;">
-        <span>NETO BS.:</span>
-        <span>{{ liquidacion.neto_a_pagar_bs|floatformat:2 }}</span>
-    </div>
+    <div><strong>Origen:</strong> {{ liquidacion.oficina_liquidacion.nombre }} ({{ liquidacion.oficina_liquidacion.codigo }})</div>
+    <div><strong>Destino:</strong> {{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre }}</div>
+    <div><strong>Viaje:</strong> {{ liquidacion.viaje.fecha|date:"d/m/Y" }} - {{ liquidacion.viaje.hora|time:"h:i A" }}</div>
+    <div><strong>Unidad No.:</strong> {{ liquidacion.bus.numero_bus|default:"-" }} ({{ liquidacion.bus.placa }})</div>
+    <div><strong>Participante:</strong> {{ liquidacion.dueno.nombre }}</div>
 
     {% if boletos_detalle %}
+    <div class="sep-doble"></div>
+    <div class="fila-kv" style="font-size: 9.5px;">
+        <span>SERIAL / DESTINO</span>
+        <span>$ / BS.</span>
+    </div>
     <div class="sep"></div>
-    <div style="font-weight: bold;">BOLETOS ({{ boletos_detalle|length }}):</div>
     {% for b in boletos_detalle %}
-        <div style="display:flex; justify-content:space-between;">
-            <span>As.{{ b.asiento }} {{ b.numero_boleto }}</span>
-            <span>${{ b.tarifa_usd|floatformat:2 }}</span>
+        <div class="fila-boleto">
+            <span class="boleto-izq">
+                {% if not b.es_propio %}*{% endif %}{{ b.numero_boleto }} {{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre|truncatechars:11|upper }}
+            </span>
+            <span class="boleto-der">
+                ${{ b.tarifa_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / {{ b.tarifa_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}
+            </span>
         </div>
-        <div style="font-size: 9.5px;">{{ b.pasajero }} ({{ b.cedula }})</div>
     {% endfor %}
+    {% if total_externo_usd > 0 %}
+    <div style="font-size: 8.5px; margin-top: 2px;">
+        * Boleto Web / Otra oficina (${{ total_externo_usd|floatformat:2 }})
+    </div>
     {% endif %}
+    <div class="sep-doble"></div>
+    {% endif %}
+
+    <div class="fila-kv">
+        <span>TOTAL BOLETOS:</span>
+        <span>{{ boletos_detalle|length }}</span>
+    </div>
+    {% if tasa_liquidacion > 0 %}
+    <div class="fila-kv">
+        <span>TASA BCV:</span>
+        <span>{{ tasa_liquidacion|fmt_bs }}</span>
+    </div>
+    {% endif %}
+    <div class="fila-kv">
+        <span>TOTAL BRUTO:</span>
+        <span>${{ total_bruto_neto_usd|floatformat:2 }} / Bs.{{ total_bruto_neto_bs|fmt_bs }}</span>
+    </div>
+    <div class="fila-kv">
+        <span>% EMP. ({{ liquidacion.porcentaje_empresa }}%):</span>
+        <span>-${{ monto_empresa_neto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / -{{ monto_empresa_neto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+    </div>
+
+    {% if liquidacion.total_gastos_antes_usd > 0 %}
+    <div class="sep"></div>
+    <div style="font-size: 9.5px;">GASTOS ANTES DEL %:</div>
+    {% for gasto in liquidacion.gastos.all %}
+        {% if gasto.tipo == 'antes' %}
+            <div class="fila-kv">
+                <span>{{ gasto.concepto|truncatechars:22|upper }}</span>
+                <span>-${{ gasto.monto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / -{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+            </div>
+        {% endif %}
+    {% endfor %}
+    <div class="fila-kv">
+        <span>SUBTOTAL ANTES:</span>
+        <span>-${{ liquidacion.total_gastos_antes_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / -{{ liquidacion.total_gastos_antes_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+    </div>
+    {% endif %}
+
+    {% if liquidacion.total_gastos_despues_usd > 0 %}
+    <div class="sep"></div>
+    <div style="font-size: 9.5px;">GASTOS VIAJE / DESPUES %:</div>
+    {% for gasto in liquidacion.gastos.all %}
+        {% if gasto.tipo == 'despues' %}
+            <div class="fila-kv">
+                <span>{{ gasto.concepto|truncatechars:22|upper }}</span>
+                <span>-${{ gasto.monto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / -{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+            </div>
+        {% endif %}
+    {% endfor %}
+    <div class="fila-kv">
+        <span>GASTOS VIAJE:</span>
+        <span>-${{ liquidacion.total_gastos_despues_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / -{{ liquidacion.total_gastos_despues_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+    </div>
+    {% endif %}
+
+    <div class="sep-doble"></div>
+    <div class="fila-kv" style="font-size: 10.5px;">
+        <span>A CANCELAR $:</span>
+        <span>${{ neto_a_pagar_neto_usd|floatformat:2 }}</span>
+    </div>
+    <div class="fila-kv" style="font-size: 10.5px;">
+        <span>A CANCELAR BS.:</span>
+        <span>Bs.{{ neto_a_pagar_neto_bs|fmt_bs }}</span>
+    </div>
 
     {% if liquidacion.observacion %}
     <div class="sep"></div>
-    <div><strong>Obs:</strong> {{ liquidacion.observacion }}</div>
+    <div style="font-size: 9px;"><strong>Obs:</strong> {{ liquidacion.observacion }}</div>
     {% endif %}
 
     <div class="sep"></div>
-    <div style="font-size: 9px; text-align: right;">
+    <div><strong>USUARIO:</strong> {{ liquidacion.liquidado_por.get_full_name|default:liquidacion.liquidado_por.username }}</div>
+    <div><strong>Conductor:</strong> {{ liquidacion.conductores_nombres }}</div>
+    <div style="font-size: 8.5px; text-align: right; margin-top: 3px;">
         Imp. #{{ liquidacion.veces_impreso }} · <span class="fecha-hora-impresion-copia">{% now "d/m/Y h:i:s A" %}</span>
     </div>
 
-    <!-- Notas de Débito vinculadas a la liquidación (80mm) -->
-    {% for gasto in liquidacion.gastos.all %}
-    <div class="corte-nota">
+    {% if seguro_local_usd > 0 or monto_empresa_neto_usd > 0 %}
+    <div class="nota-80mm">
         <div style="text-align: center; font-weight: bold;">
-            <div>NOTA DE DEBITO</div>
-            <div>Nro: {{ gasto.id }}</div>
+            <div>{{ nombre_empresa|upper }}</div>
+            <div>NOTA DE DEBITO Nro: {{ nota_seguro_pct_num }}</div>
         </div>
         <div class="sep"></div>
         <div><strong>Liq. Nro:</strong> {{ liquidacion.numero_liquidacion }}</div>
@@ -572,20 +699,93 @@
         <div><strong>Destino:</strong> {{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre }}</div>
         <div><strong>Fecha/Hora:</strong> {{ liquidacion.viaje.fecha|date:"d/m/Y" }} {{ liquidacion.viaje.hora|time:"h:i A" }}</div>
         <div><strong>Unidad:</strong> {{ liquidacion.bus.numero_bus|default:liquidacion.bus.placa }} ({{ liquidacion.bus.placa }})</div>
-        <div><strong>Tipo:</strong> {{ gasto.get_tipo_display }}</div>
+        <div><strong>Dueño:</strong> {{ liquidacion.dueno.nombre }}</div>
         <div class="sep"></div>
-        <div><strong>Concepto:</strong> {{ gasto.concepto }}</div>
-        <div style="display:flex; justify-content:space-between; font-weight:bold; margin-top:4px;">
-            <span>MONTO USD:</span>
-            <span>${{ gasto.monto_usd|floatformat:2 }}</span>
+        {% if seguro_local_usd > 0 %}
+        <div class="fila-kv">
+            <span>SEGURO PASAJERO:</span>
+            <span>${{ seguro_local_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ seguro_local_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
         </div>
+        {% endif %}
+        {% if monto_empresa_neto_usd > 0 %}
+        <div class="fila-kv">
+            <span>% EMPRESA ({{ liquidacion.porcentaje_empresa }}%):</span>
+            <span>${{ monto_empresa_neto_neto_usd|default:monto_empresa_neto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ monto_empresa_neto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+        </div>
+        {% endif %}
         <div class="sep"></div>
-        <div style="font-size: 9px; text-align: right;">
+        <div style="font-size: 8.5px; text-align: right;">
             Impreso: <span class="fecha-hora-impresion-copia">{% now "d/m/Y h:i:s A" %}</span>
         </div>
     </div>
-    {% endfor %}
+    {% endif %}
+
+    <!-- 2da Nota de Débito: Gastos después del porcentaje -->
+    {% if gastos_despues_normales %}
+    <div class="nota-80mm">
+        <div style="text-align: center; font-weight: bold;">
+            <div>{{ nombre_empresa|upper }}</div>
+            <div>NOTA DE DEBITO Nro: {{ nota_despues_num }}</div>
+        </div>
+        <div class="sep"></div>
+        <div><strong>Liq. Nro:</strong> {{ liquidacion.numero_liquidacion }}</div>
+        <div><strong>Origen:</strong> {{ liquidacion.oficina_liquidacion.nombre }}</div>
+        <div><strong>Destino:</strong> {{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre }}</div>
+        <div><strong>Fecha/Hora:</strong> {{ liquidacion.viaje.fecha|date:"d/m/Y" }} {{ liquidacion.viaje.hora|time:"h:i A" }}</div>
+        <div><strong>Unidad:</strong> {{ liquidacion.bus.numero_bus|default:liquidacion.bus.placa }} ({{ liquidacion.bus.placa }})</div>
+        <div><strong>Tipo:</strong> Después del Porcentaje</div>
+        <div class="sep"></div>
+        {% for gasto in gastos_despues_normales %}
+        <div class="fila-kv">
+            <span>{{ gasto.concepto|truncatechars:22|upper }}</span>
+            <span>${{ gasto.monto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+        </div>
+        {% endfor %}
+        <div class="sep"></div>
+        <div style="font-size: 8.5px; text-align: right;">
+            Impreso: <span class="fecha-hora-impresion-copia">{% now "d/m/Y h:i:s A" %}</span>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- 3era Nota de Débito: Punto de venta / Transferencia al socio (post-%) -->
+    {% if gastos_ingresos_socio %}
+    <div class="nota-80mm">
+        <div style="text-align: center; font-weight: bold;">
+            <div>{{ nombre_empresa|upper }}</div>
+            <div>NOTA DE DEBITO Nro: {{ nota_socio_num }}</div>
+        </div>
+        <div class="sep"></div>
+        <div><strong>Liq. Nro:</strong> {{ liquidacion.numero_liquidacion }}</div>
+        <div><strong>Origen:</strong> {{ liquidacion.oficina_liquidacion.nombre }}</div>
+        <div><strong>Destino:</strong> {{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre }}</div>
+        <div><strong>Fecha/Hora:</strong> {{ liquidacion.viaje.fecha|date:"d/m/Y" }} {{ liquidacion.viaje.hora|time:"h:i A" }}</div>
+        <div><strong>Unidad:</strong> {{ liquidacion.bus.numero_bus|default:liquidacion.bus.placa }} ({{ liquidacion.bus.placa }})</div>
+        <div><strong>Tipo:</strong> Ingresos del Socio (Post-%)</div>
+        <div class="sep"></div>
+        {% for gasto in gastos_ingresos_socio %}
+        <div class="fila-kv">
+            <span>{{ gasto.concepto|truncatechars:18|upper }}</span>
+            <span>${{ gasto.monto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+        </div>
+        {% endfor %}
+        <div class="fila-kv" style="margin-top: 2px;">
+            <span>TOTAL SOCIO:</span>
+            <span>${{ total_ingresos_socio_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ total_ingresos_socio_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+        </div>
+        <div class="sep"></div>
+        <div style="font-size: 8.5px; text-align: right;">
+            Impreso: <span class="fecha-hora-impresion-copia">{% now "d/m/Y h:i:s A" %}</span>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if seguro_local_usd > 0 or liquidacion.monto_porcentaje_empresa_usd > 0 or gastos_despues_normales or gastos_ingresos_socio %}
+    <div class="corte-final-80mm"></div>
+    {% endif %}
 </div>
+{% endblock %}
+
 
 <!-- Modal de Anulación -->
 {% if liquidacion.estado == 'activa' %}
@@ -662,22 +862,15 @@ function imprimirActa() {
             'X-CSRFToken': '{{ csrf_token }}',
             'Content-Type': 'application/json'
         }
-    })
-    .then(r => r.json())
-    .then(data => {
-        if (data.ok) {
-            const contador = document.getElementById('contador-impresiones');
-            if (contador) {
-                contador.innerText = data.veces_impreso;
-            }
-            actualizarFechasImpresion();
-        }
-    })
-    .finally(() => {
-        window.print();
+    }).catch(() => {});
+
+    requestAnimationFrame(() => {
         setTimeout(() => {
-            document.body.classList.remove('modo-80mm');
-        }, 600);
+            window.print();
+            setTimeout(() => {
+                document.body.classList.remove('modo-80mm');
+            }, 800);
+        }, 150);
     });
 }
 

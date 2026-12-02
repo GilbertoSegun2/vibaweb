@@ -232,6 +232,15 @@
                     <input type="text" id="nuevo-gasto-nombre" class="form-control" placeholder="Ej: COMISION BANCO" style="text-transform: uppercase;">
                     <small class="text-muted">Quedará guardado automáticamente para futuras liquidaciones en esta categoría.</small>
                 </div>
+                <div class="form-check mt-2" id="contenedor-check-nuevo-socio">
+                    <input class="form-check-input" type="checkbox" id="nuevo-gasto-pertenece-socio" value="1">
+                    <label class="form-check-label fw-semibold" for="nuevo-gasto-pertenece-socio">
+                        Pertenece a los ingresos del socio (después del %)
+                    </label>
+                    <div class="form-text">
+                        Ej.: Punto de venta o Transferencia al socio. Irá en la 3.ª nota de débito.
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -310,12 +319,13 @@
                         agregarFilaGastoConDatos('antes', g.concepto, g.monto_usd);
                     });
                 }
+                
                 if (data.gastos_despues && data.gastos_despues.length > 0) {
                     data.gastos_despues.forEach(g => {
-                        agregarFilaGastoConDatos('despues', g.concepto, g.monto_usd);
+                        agregarFilaGastoConDatos('despues', g.concepto, g.monto_usd, !!g.pertenece_ingresos_socio);
                     });
                 }
-
+                
                 const tabla = document.getElementById('tabla-boletos');
                 const lista = document.getElementById('lista-boletos');
                 const info = document.getElementById('info-boletos');
@@ -410,7 +420,7 @@
             .catch(err => console.error('Error:', err));
     }
 
-    function construirFilaGastoHtml(tipo, conceptoValor, montoValor) {
+    function construirFilaGastoHtml(tipo, conceptoValor, montoValor, perteneceSocio = false) {
         let opciones = '<option value="">Seleccione...</option>';
         const lista = tipo === 'antes' ? gastosAntesDisponibles : gastosDespuesDisponibles;
         lista.forEach(g => {
@@ -426,41 +436,62 @@
             ? parseFloat(montoValor).toFixed(2)
             : '0.00';
 
+        const socioExtraHtml = (tipo === 'despues') ? `
+            <div class="w-100 mt-1">
+                <div class="form-check">
+                    <input type="hidden" name="gasto_despues_socio[]" value="${perteneceSocio ? '1' : '0'}">
+                    <input class="form-check-input fila-despues-socio" type="checkbox"
+                           ${perteneceSocio ? 'checked' : ''}
+                           onchange="this.previousElementSibling.value = this.checked ? '1' : '0';">
+                    <label class="form-check-label small">
+                        Pertenece a los ingresos del socio (3.ª nota)
+                    </label>
+                </div>
+            </div>
+        ` : '';
+
         return `
-            <select name="gasto_${tipo}_concepto[]" class="form-select gasto-select" onchange="verificarNuevo(this, '${tipo}')">
-                ${opciones}
-            </select>
-            <input type="text" inputmode="numeric" name="gasto_${tipo}_monto[]" 
-                   class="form-control text-end fw-bold monto-banco" 
-                   placeholder="0.00" value="${montoFormateado}">
-            <button class="btn btn-outline-danger" type="button" onclick="this.parentElement.remove(); recalcularTotal()"><i class="bi bi-trash"></i></button>
+            <div class="input-group">
+                <select name="gasto_${tipo}_concepto[]" class="form-select gasto-select" onchange="verificarNuevo(this, '${tipo}')">
+                    ${opciones}
+                </select>
+                <input type="text" inputmode="numeric" name="gasto_${tipo}_monto[]"
+                       class="form-control text-end fw-bold monto-banco"
+                       placeholder="0.00" value="${montoFormateado}">
+                <button class="btn btn-outline-danger" type="button" onclick="this.closest('.fila-gasto-item').remove(); recalcularTotal()"><i class="bi bi-trash"></i></button>
+            </div>
+            ${socioExtraHtml}
         `;
     }
 
     function agregarFilaGasto(tipo) {
         const container = document.getElementById(`gastos-${tipo}-container`);
         const div = document.createElement('div');
-        div.className = 'input-group mb-2';
-        div.innerHTML = construirFilaGastoHtml(tipo, '', '0.00');
+        div.className = 'fila-gasto-item mb-2';
+        div.innerHTML = construirFilaGastoHtml(tipo, '', '0.00', false);
         container.appendChild(div);
     }
 
-    function agregarFilaGastoConDatos(tipo, conceptoValor, montoValor) {
+    function agregarFilaGastoConDatos(tipo, conceptoValor, montoValor, perteneceSocio = false) {
         const container = document.getElementById(`gastos-${tipo}-container`);
         const div = document.createElement('div');
-        div.className = 'input-group mb-2';
-        div.innerHTML = construirFilaGastoHtml(tipo, conceptoValor, montoValor);
+        div.className = 'fila-gasto-item mb-2';
+        div.innerHTML = construirFilaGastoHtml(tipo, conceptoValor, montoValor, perteneceSocio);
         container.appendChild(div);
         recalcularTotal();
     }
 
     let selectActivoNuevo = null;
-
+    
     function verificarNuevo(select, tipo) {
         if (select.value === 'NUEVO') {
             selectActivoNuevo = select;
             document.getElementById('nuevo-gasto-tipo').value = tipo;
             document.getElementById('nuevo-gasto-nombre').value = '';
+            const checkSocio = document.getElementById('nuevo-gasto-pertenece-socio');
+            const boxSocio = document.getElementById('contenedor-check-nuevo-socio');
+            if (checkSocio) checkSocio.checked = false;
+            if (boxSocio) boxSocio.style.display = (tipo === 'despues') ? 'block' : 'none';
             document.getElementById('modalNuevoGastoTitulo').innerText =
                 tipo === 'antes' ? 'Nuevo Gasto Administrativo (Antes del %)' : 'Nuevo Descuento de Salida (Después del %)';
             const modal = new bootstrap.Modal(document.getElementById('modalNuevoGasto'));
@@ -489,7 +520,6 @@
                     lista.push({ id: data.id, nombre: data.nombre });
                 }
 
-                // Actualizar todos los selects abiertos de esa misma categoría
                 document.querySelectorAll(`#gastos-${tipo}-container select.gasto-select`).forEach(sel => {
                     const existe = Array.from(sel.options).some(opt => opt.value === data.nombre);
                     if (!existe) {
@@ -502,6 +532,14 @@
 
                 if (selectActivoNuevo) {
                     selectActivoNuevo.value = data.nombre;
+                    if (tipo === 'despues') {
+                        const marcadoSocio = !!document.getElementById('nuevo-gasto-pertenece-socio')?.checked;
+                        const filaItem = selectActivoNuevo.closest('.fila-gasto-item');
+                        const chkFila = filaItem?.querySelector('.fila-despues-socio');
+                        const hidFila = filaItem?.querySelector('input[name="gasto_despues_socio[]"]');
+                        if (chkFila) chkFila.checked = marcadoSocio;
+                        if (hidFila) hidFila.value = marcadoSocio ? '1' : '0';
+                    }
                     selectActivoNuevo = null;
                 }
 
@@ -513,6 +551,7 @@
             })
             .catch(err => console.error('Error:', err));
     }
+    
 
     function recalcularTotal() {
         const totalBrutoStr = document.getElementById('resumen-bruto').value.replace('$', '').trim();

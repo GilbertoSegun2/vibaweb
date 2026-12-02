@@ -35,10 +35,39 @@ class BaseImportExportAdmin(ImportExportModelAdmin):
 
 @admin.register(Oficina)
 class OficinaAdmin(BaseImportExportAdmin):
-    list_display = ('codigo', 'nombre', 'telefono', 'activa')
-    list_filter = ('activa',)
+    list_display = (
+        'codigo',
+        'nombre',
+        'telefono',
+        'activa',
+        'bloqueada_para_web',
+        'tipo_comision_oficina',
+        'valor_comision_oficina',
+        'monto_minimo_comision_oficina_usd',
+    )
+    list_editable = (
+        'tipo_comision_oficina',
+        'valor_comision_oficina',
+        'monto_minimo_comision_oficina_usd',
+    )
+    list_filter = ('activa', 'bloqueada_para_web', 'tipo_comision_oficina')
     search_fields = ('codigo', 'nombre')
     ordering = ('nombre',)
+    fieldsets = (
+        (None, {
+            'fields': ('codigo', 'nombre', 'direccion', 'telefono', 'activa', 'bloqueada_para_web')
+        }),
+        ('Correlativos', {
+            'fields': ('ultimo_numero_maleta', 'letra_actual_maleta', 'ultimo_numero_nota_debito')
+        }),
+        ('Comisión de Oficina en Liquidación', {
+            'fields': (
+                'tipo_comision_oficina',
+                'valor_comision_oficina',
+                'monto_minimo_comision_oficina_usd',
+            )
+        }),
+    )
 
 
 @admin.register(Empresa)
@@ -601,3 +630,4 @@ class TipoGastoAdmin(BaseImportExportAdmin):
     list_display = ('nombre', 'tipo', 'activo')
     list_filter = ('tipo', 'activo')
     search_fields = ('nombre',)
+    

@@ -1,5 +1,15 @@
 """Utilidades del sistema Viba-Web"""
 from .models import Asiento, PlantillaAsiento
+import mimetypes
+import os
+from email.mime.image import MIMEImage
+from django.conf import settings
+from django.contrib.staticfiles import finders
+from django.core.mail import EmailMultiAlternatives
+from decouple import config
+from email.utils import formataddr
+from decimal import Decimal, ROUND_HALF_UP
+
 
 
 def generar_asientos_para_viaje(viaje):
@@ -389,4 +399,254 @@ def enmascarar_email(email):
         usuario_oculto = f"{inicio}{asteriscos}{fin}"
         
     return f"{usuario_oculto}@{dominio}"
+    
+def obtener_ruta_archivo_logo():
+    """
+    Busca la ruta física del logo en el servidor (Parámetro 154 o 150).
+    """
+    logo_param = ''
+    for codigo in ('154', '150'):
+        val = str(obtener_parametro(codigo, default='') or '').strip()
+        if val and not val.startswith('bi-') and ' ' not in val and not val.startswith(('http://', 'https://')):
+            logo_param = val
+            break
 
+    if not logo_param:
+        return None
+
+    rel_path = logo_param.lstrip('/')
+    if not rel_path.startswith('static/'):
+        rel_path = rel_path if '/' in rel_path else f"img/iconos/{rel_path}"
+    else:
+        rel_path = rel_path.replace('static/', '', 1)
+
+    ruta = finders.find(rel_path)
+    if ruta and os.path.exists(ruta):
+        return ruta
+
+    static_root = getattr(settings, 'STATIC_ROOT', None)
+    if static_root:
+        candidato = os.path.join(static_root, rel_path)
+        if os.path.exists(candidato):
+            return candidato
+
+    return None
+    
+def obtener_remitente_correo():
+    nombre_empresa = str(obtener_parametro('1', default='Viba-Web') or '').strip()
+    correo_verificado = config('RESEND_VERIFIED_EMAIL', default='info@boletoexpreso.com').strip()
+
+    if nombre_empresa:
+        return formataddr((nombre_empresa, correo_verificado))
+
+    return getattr(settings, 'DEFAULT_FROM_EMAIL', f'Viba-Web <{correo_verificado}>')
+    
+def obtener_logo_correo(request=None):
+    logo_param = ''
+    for codigo in ('154', '150'):
+        val = str(obtener_parametro(codigo, default='') or '').strip()
+        if val and not val.startswith('bi-') and ' ' not in val:
+            logo_param = val
+            break
+
+    if not logo_param:
+        return ''
+
+    if logo_param.startswith(('http://', 'https://')):
+        return logo_param
+
+    ruta = logo_param if '/' in logo_param else f"img/iconos/{logo_param}"
+    ruta_static = f"/static/{ruta.lstrip('/')}"
+
+    if request is not None:
+        return request.build_absolute_uri(ruta_static)
+
+    from decouple import config
+    base_url = config('SITE_URL', default='https://expresosmerida.net').rstrip('/')
+    return f"{base_url}{ruta_static}"
+
+
+def enviar_correo_con_logo(subject, message, html_content, recipient_list, from_email=None):
+    """
+    Envía un correo usando Anymail / EmailMultiAlternatives con el logo
+    incrustado como CID para evitar bloqueos de imágenes remotas en Gmail.
+    """
+    remitente = from_email or obtener_remitente_correo()
+    msg = EmailMultiAlternatives(
+        subject=subject,
+        body=message,
+        from_email=remitente,
+        to=recipient_list,
+    )
+
+    ruta_logo = obtener_ruta_archivo_logo()
+    if ruta_logo and 'cid:logo_empresa' in html_content:
+        mime_type, _ = mimetypes.guess_type(ruta_logo)
+        mimetype_str = mime_type or 'image/png'
+
+        if hasattr(msg, 'attach_inline'):
+            with open(ruta_logo, 'rb') as f:
+                msg.attach_inline(f.read(), filename=os.path.basename(ruta_logo), mimetype=mimetype_str, content_id='logo_empresa')
+        else:
+            with open(ruta_logo, 'rb') as f:
+                img_data = f.read()
+            subtipo = (mimetype_str.split('/')[1] if '/' in mimetype_str else 'png').lower()
+            if subtipo == 'jpg':
+                subtipo = 'jpeg'
+            imagen = MIMEImage(img_data, _subtype=subtipo)
+            imagen.add_header('Content-ID', '<logo_empresa>')
+            imagen.add_header('Content-Disposition', 'inline', filename=os.path.basename(ruta_logo))
+            msg.attach(imagen)
+
+    msg.attach_alternative(html_content, 'text/html')
+    return msg.send(fail_silently=False)
+    
+def _nombre_saludo_usuario(user):
+    return (user.first_name or '').strip() or (user.get_full_name() or '').strip() or user.username
+    
+def _calcular_comision_boleto_oficina(boleto, oficina_liquidacion):
+    """
+    Calcula la comisión de oficina para un boleto según la configuración de
+    `oficina_liquidacion`.
+    - Si `tarifa <= monto_minimo_comision_oficina_usd`, retorna 0.00.
+    - Soporta `tipo_comision_oficina` en 'fijo' (USD) o 'porcentaje' (%).
+    - Nunca excede `monto_tarifa_usd`.
+    """
+    if not oficina_liquidacion or not boleto:
+        return Decimal("0.00")
+
+    tarifa_boleto = Decimal(str(getattr(boleto, "monto_tarifa_usd", 0) or 0))
+    if tarifa_boleto <= Decimal("0.00"):
+        return Decimal("0.00")
+
+    monto_minimo = Decimal(
+        str(getattr(oficina_liquidacion, "monto_minimo_comision_oficina_usd", 0) or 0)
+    )
+    if monto_minimo > Decimal("0.00") and tarifa_boleto <= monto_minimo:
+        return Decimal("0.00")
+
+    modo = (getattr(oficina_liquidacion, "tipo_comision_oficina", None) or "").strip().lower()
+    valor = Decimal(str(getattr(oficina_liquidacion, "valor_comision_oficina", 0) or 0))
+
+    if modo not in ("fijo", "porcentaje") or valor <= Decimal("0.00"):
+        return Decimal("0.00")
+
+    if modo == "fijo":
+        comision = valor.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    else:
+        comision = (tarifa_boleto * (valor / Decimal("100"))).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+
+    return min(max(comision, Decimal("0.00")), tarifa_boleto)
+
+
+DOS_DECIMALES = Decimal("0.01")
+# ~ def es_expresos_merida(viaje) -> bool:
+    # ~ """Retorna True si el viaje/bus pertenece a Expresos Mérida."""
+    # ~ empresa_nombre = getattr(
+        # ~ getattr(getattr(viaje, "bus", None), "empresa", None),
+        # ~ "nombre",
+        # ~ "",
+    # ~ ) or ""
+    # ~ normalizada = empresa_nombre.upper()
+    # ~ return "MERIDA" in normalizada or "MÉRIDA" in normalizada
+    
+# ~ def es_expresos_merida(viaje) -> bool:
+    # ~ """
+    # ~ Retorna True si el viaje/bus pertenece a Expresos Mérida o Aerovías de Venezuela.
+    # ~ (Temporal: Aerovías usa la misma lógica de comisión de oficina).
+    # ~ """
+    # ~ empresa_nombre = getattr(
+        # ~ getattr(getattr(viaje, "bus", None), "empresa", None),
+        # ~ "nombre",
+        # ~ "",
+    # ~ ) or ""
+    # ~ normalizada = empresa_nombre.upper()
+    # ~ return (
+        # ~ "MERIDA" in normalizada 
+        # ~ or "MÉRIDA" in normalizada
+        # ~ or "AEROVIAS" in normalizada
+        # ~ or "AEROVÍAS" in normalizada
+    # ~ )
+
+# ~ def es_expresos_merida(viaje) -> bool:
+    # ~ """
+    # ~ Retorna True si el sistema está configurado como Expresos Mérida o Aerovías.
+    # ~ """
+    # ~ from .utils import obtener_parametro
+    # ~ nombre_sistema = str(obtener_parametro('1', default='') or '').upper()
+    # ~ return (
+        # ~ "MERIDA" in nombre_sistema 
+        # ~ or "MÉRIDA" in nombre_sistema
+        # ~ or "AEROVIAS" in nombre_sistema
+        # ~ or "AEROVÍAS" in nombre_sistema
+    # ~ )
+    
+def es_expresos_merida(viaje) -> bool:
+    """
+    Retorna True SIEMPRE (temporal: aplica comisión a todas las empresas).
+    """
+    return True
+
+
+def calcular_comision_oficina_boleto(monto_boleto_usd, oficina) -> dict:
+    """
+    Calcula la comisión de oficina según la configuración de la Oficina y el umbral
+    monto_minimo_comision_oficina_usd ("nn"). No altera el precio del boleto.
+    """
+    cero = Decimal("0.00")
+    if not oficina:
+        return {"tipo": "", "valor": cero, "monto_usd": cero}
+
+    monto = Decimal(str(monto_boleto_usd if monto_boleto_usd is not None else "0.00"))
+    umbral_raw = getattr(oficina, "monto_minimo_comision_oficina_usd", cero)
+    umbral = Decimal(str(umbral_raw if umbral_raw is not None else "0.00"))
+
+    tipo = (getattr(oficina, "tipo_comision_oficina", "") or "").strip()
+    valor_raw = getattr(oficina, "valor_comision_oficina", cero)
+    valor = Decimal(str(valor_raw if valor_raw is not None else "0.00")).quantize(
+        DOS_DECIMALES, rounding=ROUND_HALF_UP
+    )
+
+    # Si el monto del boleto <= umbral ("nn") o no hay comisión configurada, es 0.00
+    if monto <= umbral or not tipo or valor <= cero:
+        return {"tipo": tipo, "valor": valor, "monto_usd": cero}
+
+    if tipo == "fijo":
+        comision = valor
+    elif tipo == "porcentaje":
+        comision = (monto * valor) / Decimal("100")
+    else:
+        return {"tipo": "", "valor": cero, "monto_usd": cero}
+
+    return {
+        "tipo": tipo,
+        "valor": valor,
+        "monto_usd": comision.quantize(DOS_DECIMALES, rounding=ROUND_HALF_UP),
+    }
+
+
+def obtener_comision_oficina_para_liquidacion(boleto, viaje, oficina_fallback=None) -> Decimal:
+    cero = Decimal("0.00")
+    if not boleto or not es_expresos_merida(viaje):
+        return cero
+
+    oficina_venta = (
+        getattr(getattr(boleto, "transaccion", None), "oficina_venta", None)
+        or oficina_fallback
+    )
+
+    monto_guardado = getattr(boleto, "comision_oficina_monto_usd", None)
+    if monto_guardado is not None:
+        comision_hist = Decimal(str(monto_guardado)).quantize(DOS_DECIMALES, rounding=ROUND_HALF_UP)
+        if getattr(boleto, "comision_oficina_tipo", "") or comision_hist > cero:
+            tarifa = Decimal(str(getattr(boleto, "monto_tarifa_usd", cero) or cero))
+            return min(max(cero, comision_hist), max(cero, tarifa))
+
+    if not oficina_venta:
+        return cero
+
+    tarifa = Decimal(str(getattr(boleto, "monto_tarifa_usd", cero) or cero))
+    calc = calcular_comision_oficina_boleto(tarifa, oficina_venta)
+    return min(max(cero, calc["monto_usd"]), max(cero, tarifa))
