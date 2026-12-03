@@ -406,7 +406,13 @@
                             <td>{{ b.pasajero }}</td>
                             <td>{{ b.cedula }}</td>
                             <td>{% if b.es_propio %}{{ b.oficina }}{% else %}<strong>* {{ b.oficina }}</strong>{% endif %}</td>
-                            <td class="text-end font-monospace">${{ b.tarifa_usd|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">
+                                {% if incluir_seguro_en_liquidacion %}
+                                    ${{ b.monto_tarifa_usd|add:b.monto_seguro_usd|floatformat:2 }}
+                                {% else %}
+                                    ${{ b.tarifa_usd|floatformat:2 }}
+                                {% endif %}
+                            </td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -610,6 +616,28 @@
     </div>
     {% endif %}
     <div class="sep-doble"></div>
+    {% endif %}
+
+    <!-- ⭐ Sub Total y Seguro (si aplica) -->
+    {% if incluir_seguro_en_liquidacion %}
+    <div class="sep"></div>
+    <div class="fila-kv">
+        <span>PUESTOS:</span>
+        <strong>{{ boletos_detalle|length }}</strong>
+    </div>
+    <div class="fila-kv">
+        <span>SUB TOTAL:</span>
+        <strong>${{ total_bruto_con_seguro_usd|default:total_bruto_neto_usd|floatformat:2 }}</strong>
+    </div>
+    <div class="fila-kv">
+        <span>SEGURO:</span>
+        <strong>${{ total_seguro_liquidacion|floatformat:2 }}</strong>
+    </div>
+    <div class="fila-kv">
+        <span>SUB TOTAL (SIN SEGURO):</span>
+        <strong>${{ total_bruto_neto_usd|floatformat:2 }}</strong>
+    </div>
+    <div class="sep"></div>
     {% endif %}
 
     <div class="fila-kv">

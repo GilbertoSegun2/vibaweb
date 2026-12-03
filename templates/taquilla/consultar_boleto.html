@@ -10,7 +10,7 @@
     </div>
 
     <!-- Buscador (Solo Número de Boleto) -->
-    <form method="get" class="row g-3 align-items-end" onsubmit="normalizarBoletoAntesDeBuscar()">
+    <form method="get" class="row g-3 align-items-end mb-4" onsubmit="normalizarBoletoAntesDeBuscar()">
         <div class="col-md-8">
             <label class="form-label fw-bold">Número de Boleto</label>
             <input type="text" name="q" id="input-boleto" class="form-control form-control-lg" 
@@ -32,7 +32,7 @@
         {% else %}
             <!-- Datos del Boleto -->
             <div class="card shadow-sm mb-4">
-                <div class="card-header bg-primary text-white d-flex justify-content-between">
+                <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
                     <strong><i class="bi bi-ticket-perforated"></i> Boleto: {{ boleto.numero_boleto }}</strong>
                     <span class="badge {% if boleto.estado == 'anulado' %}bg-secondary{% elif boleto.estado == 'vendido' %}bg-success{% elif boleto.estado == 'usado' %}bg-info text-dark{% else %}bg-light text-dark{% endif %} fs-6">
                         {{ boleto.get_estado_display }}
@@ -45,6 +45,7 @@
                             <p><strong>Cédula:</strong> {{ boleto.pasajero_cedula }}</p>
                             <p><strong>Teléfono:</strong> {{ boleto.pasajero_telefono|default:"-" }}</p>
                             <p><strong>Tipo:</strong> {{ boleto.get_tipo_pasajero_display }}</p>
+                            <p><strong>Oficina de venta:</strong> {{ boleto.transaccion.oficina_venta.nombre|default:"Web / Sin oficina" }}</p>
                         </div>
                         <div class="col-md-6">
                             <p><strong>Ruta:</strong> {{ boleto.viaje.ruta.nombre }}</p>
@@ -58,30 +59,49 @@
                             <p><strong>Chequeado por:</strong> {{ boleto.chequeado_por.get_full_name|default:boleto.chequeado_por.username }} 
                                ({{ boleto.fecha_chequeo|date:"d/m/Y h:i A" }})</p>
                             {% endif %}
+                            {% if boleto.reimpresiones %}
+                            <p><strong>Reimpresiones:</strong> {{ boleto.reimpresiones }} ({{ boleto.motivo_reimpresion }})</p>
+                            {% endif %}
                         </div>
                     </div>
 
                     <hr>
-                    <div class="d-flex gap-2 justify-content-center">
-                        {% if boleto.estado == 'usado' or boleto.estado == 'liquidado' %}
-                        <button type="button" class="btn btn-warning btn-lg" data-bs-toggle="modal" data-bs-target="#modalActivar">
-                            <i class="bi bi-arrow-counterclockwise"></i> Activar (Regresar a Vendido)
-                        </button>
-                        {% endif %}
-                        
-                        {% if boleto.estado == 'vendido' %}
-                        <button type="button" class="btn btn-danger btn-lg" data-bs-toggle="modal" data-bs-target="#modalAnular">
-                            <i class="bi bi-x-circle"></i> Anular Boleto
-                        </button>
-                        {% endif %}
-                        
-                        {% if boleto.estado != 'vendido' and boleto.estado != 'usado' and boleto.estado != 'liquidado' %}
-                        <div class="alert alert-info text-center w-100 mb-0">
-                            <i class="bi bi-info-circle"></i> 
-                            Este boleto está en estado <strong>{{ boleto.get_estado_display }}</strong>. No se puede anular ni reactivar.
+                    {% if boleto.transaccion and boleto.transaccion.oficina_venta_id == request.user.usuarioempresa.oficina_id %}
+                        <div class="d-flex flex-wrap gap-2 justify-content-center">
+                            {% if boleto.estado == 'vendido' %}
+                            <button type="button" class="btn btn-outline-primary btn-lg" data-bs-toggle="modal" data-bs-target="#modalReimprimir">
+                                <i class="bi bi-printer"></i> Reimprimir
+                            </button>
+                            <button type="button" class="btn btn-outline-dark btn-lg" data-bs-toggle="modal" data-bs-target="#modalExtravio">
+                                <i class="bi bi-file-earmark-medical"></i> Reimprimir por extravío
+                            </button>
+                            {% endif %}
+
+                            {% if boleto.estado == 'usado' or boleto.estado == 'liquidado' %}
+                            <button type="button" class="btn btn-warning btn-lg" data-bs-toggle="modal" data-bs-target="#modalActivar">
+                                <i class="bi bi-arrow-counterclockwise"></i> Activar (Regresar a Vendido)
+                            </button>
+                            {% endif %}
+
+                            {% if boleto.estado == 'vendido' %}
+                            <button type="button" class="btn btn-danger btn-lg" data-bs-toggle="modal" data-bs-target="#modalAnular">
+                                <i class="bi bi-x-circle"></i> Anular Boleto
+                            </button>
+                            {% endif %}
+
+                            {% if boleto.estado != 'vendido' and boleto.estado != 'usado' and boleto.estado != 'liquidado' %}
+                            <div class="alert alert-info text-center w-100 mb-0">
+                                <i class="bi bi-info-circle"></i> 
+                                Este boleto está en estado <strong>{{ boleto.get_estado_display }}</strong>. No se puede reimprimir, anular ni reactivar.
+                            </div>
+                            {% endif %}
                         </div>
-                        {% endif %}
-                    </div>
+                    {% else %}
+                        <div class="alert alert-secondary text-center mb-0">
+                            <i class="bi bi-eye"></i>
+                            Modo solo consulta: este boleto pertenece a <strong>{{ boleto.transaccion.oficina_venta.nombre|default:"otra oficina / canal" }}</strong>. Solo se pueden ejecutar acciones sobre boletos de su oficina (<strong>{{ request.user.usuarioempresa.oficina.nombre }}</strong>).
+                        </div>
+                    {% endif %}
                 </div>
             </div>
 
@@ -115,59 +135,120 @@
                     </table>
                 </div>
             </div>
+
+            {% if boleto.transaccion and boleto.transaccion.oficina_venta_id == request.user.usuarioempresa.oficina_id %}
+                <!-- Modal para Reimprimir (Falla de impresora / papel) -->
+                <div class="modal fade" id="modalReimprimir" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content">
+                            <div class="modal-header bg-primary text-white">
+                                <h5 class="modal-title"><i class="bi bi-printer"></i> Reimprimir Boleto {{ boleto.numero_boleto }}</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="accion" value="reimprimir">
+                                <input type="hidden" name="boleto_id" value="{{ boleto.id }}">
+                                <div class="modal-body">
+                                    <p class="mb-2">Se enviará a imprimir el boleto <strong>{{ boleto.numero_boleto }}</strong> con la etiqueta <strong>BOLETO REIMPRESO</strong>.</p>
+                                    <label class="form-label fw-bold">Motivo de reimpresión</label>
+                                    <select name="motivo_reimpresion" class="form-select form-select-lg">
+                                        <option value="Sin papel en impresora térmica">Sin papel en impresora térmica</option>
+                                        <option value="Atasco / corte de impresión">Atasco / corte de impresión</option>
+                                        <option value="Impresión ilegible">Impresión ilegible</option>
+                                    </select>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                    <button type="submit" class="btn btn-primary"><i class="bi bi-printer"></i> Reimprimir</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modal para Reimprimir por Extravío del Pasajero -->
+                <div class="modal fade" id="modalExtravio" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content">
+                            <div class="modal-header bg-dark text-white">
+                                <h5 class="modal-title"><i class="bi bi-shield-exclamation"></i> Reimpresión por Extravío · {{ boleto.numero_boleto }}</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="accion" value="reimprimir_extravio">
+                                <input type="hidden" name="boleto_id" value="{{ boleto.id }}">
+                                <div class="modal-body">
+                                    <div class="alert alert-warning small mb-3">
+                                        <strong>Control de identidad por extravío:</strong> Solicite el documento físico al pasajero y confirme su <strong>cédula</strong> antes de reimprimir. Con solo el serial no procede; al confirmar, el código QR anterior quedará <strong>anulado</strong> y se imprimirá el boleto seguido de la <strong>Constancia de Extravío</strong> para firma, huella y copia de cédula.
+                                    </div>
+                                    <p class="small mb-2"><strong>Titular registrado:</strong> {{ boleto.pasajero_nombre }}</p>
+                                    <label class="form-label fw-bold">Confirmar Cédula / Pasaporte del titular</label>
+                                    <input type="text" name="cedula_confirmacion" class="form-control form-control-lg text-uppercase" placeholder="Ej: V-18456789" required>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                    <button type="submit" class="btn btn-dark"><i class="bi bi-printer"></i> Confirmar e Imprimir</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modal para Activar -->
+                <div class="modal fade" id="modalActivar" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content">
+                            <div class="modal-header bg-warning text-dark">
+                                <h5 class="modal-title"><i class="bi bi-arrow-counterclockwise"></i> Reactivar Boleto</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="accion" value="activar">
+                                <input type="hidden" name="boleto_id" value="{{ boleto.id }}">
+                                <div class="modal-body">
+                                    <p>Ingrese su clave para reactivar el boleto <strong>{{ boleto.numero_boleto }}</strong> y devolverlo al estado "Vendido".</p>
+                                    <input type="password" name="password" class="form-control form-control-lg" placeholder="Su clave de usuario" required autofocus>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                    <button type="submit" class="btn btn-warning">Reactivar</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modal para Anular -->
+                <div class="modal fade" id="modalAnular" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content">
+                            <div class="modal-header bg-danger text-white">
+                                <h5 class="modal-title"><i class="bi bi-x-circle"></i> Anular Boleto</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="accion" value="anular">
+                                <input type="hidden" name="boleto_id" value="{{ boleto.id }}">
+                                <div class="modal-body">
+                                    <p>Ingrese la clave del taquillero que <strong>vendió</strong> el boleto <strong>{{ boleto.numero_boleto }}</strong>.</p>
+                                    <p class="text-danger small">Solo el vendedor original puede anular este boleto, y solo si fue vendido hoy.</p>
+                                    <input type="password" name="password" class="form-control form-control-lg" placeholder="Clave del vendedor original" required autofocus>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                    <button type="submit" class="btn btn-danger">Anular Boleto</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            {% endif %}
         {% endif %}
     {% endif %}
-</div>
-
-<!-- Modal para Activar -->
-<div class="modal fade" id="modalActivar" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header bg-warning text-dark">
-                <h5 class="modal-title"><i class="bi bi-arrow-counterclockwise"></i> Reactivar Boleto</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <form method="post">
-                {% csrf_token %}
-                <input type="hidden" name="accion" value="activar">
-                <input type="hidden" name="boleto_id" value="{{ boleto.id }}">
-                <div class="modal-body">
-                    <p>Ingrese su clave para reactivar el boleto <strong>{{ boleto.numero_boleto }}</strong> y devolverlo al estado "Vendido".</p>
-                    <input type="password" name="password" class="form-control form-control-lg" placeholder="Su clave de usuario" required autofocus>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" class="btn btn-warning">Reactivar</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<!-- Modal para Anular -->
-<div class="modal fade" id="modalAnular" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header bg-danger text-white">
-                <h5 class="modal-title"><i class="bi bi-x-circle"></i> Anular Boleto</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <form method="post">
-                {% csrf_token %}
-                <input type="hidden" name="accion" value="anular">
-                <input type="hidden" name="boleto_id" value="{{ boleto.id }}">
-                <div class="modal-body">
-                    <p>Ingrese la clave del taquillero que <strong>vendió</strong> el boleto <strong>{{ boleto.numero_boleto }}</strong>.</p>
-                    <p class="text-danger small">Solo el vendedor original puede anular este boleto, y solo si fue vendido hoy.</p>
-                    <input type="password" name="password" class="form-control form-control-lg" placeholder="Clave del vendedor original" required autofocus>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" class="btn btn-danger">Anular Boleto</button>
-                </div>
-            </form>
-        </div>
-    </div>
 </div>
 
 <script>

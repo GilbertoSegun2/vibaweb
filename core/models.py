@@ -2,6 +2,8 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 from decimal import Decimal
+from django.core.exceptions import ValidationError
+from django.db import transaction
 
 class Oficina(models.Model):
     """Oficinas de la empresa (terminales, agencias, etc.)"""
@@ -292,6 +294,16 @@ class Cliente(models.Model):
         nombre = self.user.get_full_name() or self.user.username
         return f"{nombre} ({self.cedula})"
 
+# ⭐ CONSTANTES Y FUNCIONES AUXILIARES PARA VALIDACIÓN DE ASIENTOS
+ESTADOS_OCUPADOS_ASIENTO = ['vendido', 'usado', 'pendiente_verificacion']
+
+def _normalizar_num_asiento(valor):
+    if valor is None:
+        return ''
+    texto = str(valor).strip()
+    if texto.isdigit():
+        return str(int(texto))
+    return texto.upper()
 
 class Viaje(models.Model):
     """Un viaje programado: bus + ruta + fecha + hora"""
@@ -335,23 +347,65 @@ class Viaje(models.Model):
     def __str__(self):
         return f"{self.ruta.nombre} - {self.fecha} {self.hora} - {self.bus.placa}"
 
+    def clean(self):
+        super().clean()
+        from .models import Boleto, PlantillaAsiento
+        if self.pk and self.bus_id:
+            bus_anterior_id = (
+                Viaje.objects.filter(pk=self.pk)
+                .values_list('bus_id', flat=True)
+                .first()
+            )
+            if bus_anterior_id and bus_anterior_id != self.bus_id and self.bus and self.bus.plantilla:
+                ocupados = {
+                    _normalizar_num_asiento(num)
+                    for num in Boleto.objects.filter(
+                        viaje=self,
+                        estado__in=ESTADOS_OCUPADOS_ASIENTO,
+                        asiento__isnull=False,
+                    ).values_list('asiento__numero', flat=True)
+                    if num
+                }
+                nuevos = {
+                    _normalizar_num_asiento(num)
+                    for num in PlantillaAsiento.objects.filter(
+                        plantilla=self.bus.plantilla,
+                        tipo='asiento',
+                    ).exclude(numero='').values_list('numero', flat=True)
+                }
+                faltantes = sorted(ocupados - nuevos)
+                if faltantes:
+                    raise ValidationError({
+                        'bus': (
+                            "No se puede cambiar al bus seleccionado porque estos puestos ya "
+                            f"tienen boletos y no existen en la nueva plantilla: {', '.join(faltantes)}."
+                        )
+                    })
+
     def save(self, *args, **kwargs):
-        """
-        Al crear un viaje nuevo, genera sus asientos automáticamente.
-        El precio se calcula al momento de la venta, según la tarifa origen-destino.
-        """
-        # Si el precio es None, ponerlo en 0 (por si el admin no lo envía)
         if self.precio_usd is None:
             self.precio_usd = 0
         if self.seguro_usd is None:
             self.seguro_usd = 0
-        
+
         es_nuevo = self.pk is None
+        bus_anterior = None
+
+        if not es_nuevo:
+            viaje_previo = Viaje.objects.select_related('bus').filter(pk=self.pk).first()
+            if viaje_previo and viaje_previo.bus_id != self.bus_id:
+                bus_anterior = viaje_previo.bus
+
+        self.clean()
+
         super().save(*args, **kwargs)
-        
+
         if es_nuevo:
             from .utils import generar_asientos_para_viaje
             generar_asientos_para_viaje(self)
+        elif bus_anterior is not None:
+            from .utils import sincronizar_asientos_al_cambiar_bus
+            sincronizar_asientos_al_cambiar_bus(self, bus_anterior)
 
 class Asiento(models.Model):
     """Asiento (o posición especial) de un viaje"""
@@ -567,6 +621,31 @@ class Boleto(models.Model):
     vendido_por = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name='boletos_vendidos', verbose_name="Vendido por")
     chequeado_por = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name='boletos_chequeados', verbose_name="Chequeado por")
     liberado_por = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name='boletos_liberados', verbose_name="Liberado por")
+    # Auditoría de reimpresiones en taquilla
+    reimpresiones = models.PositiveIntegerField(
+        default=0,
+        verbose_name="Cantidad de reimpresiones"
+    )
+    ultima_reimpresion = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Última reimpresión"
+    )
+    reimpreso_por = models.ForeignKey(
+        'UsuarioEmpresa',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='boletos_reimpresos',
+        verbose_name="Reimpreso por"
+    )
+    motivo_reimpresion = models.CharField(
+        max_length=120,
+        blank=True,
+        default='',
+        verbose_name="Motivo de reimpresión"
+    )
+    
     
     observacion = models.CharField(max_length=200, blank=True, verbose_name="Observación")
         
@@ -1126,3 +1205,36 @@ class NotaDebitoLiquidacion(models.Model):
 
     def __str__(self):
         return f"ND #{self.numero_nota} ({self.oficina.codigo} - {self.liquidacion.numero_liquidacion})"
+        
+class ReimpresionBoleto(models.Model):
+    """Historial de reimpresiones y constancias por extravío en taquilla"""
+    TIPOS = [
+        ('falla_impresora', 'Falla de impresora / sin papel'),
+        ('extravio_pasajero', 'Extravío por parte del pasajero'),
+    ]
+
+    boleto = models.ForeignKey(
+        Boleto,
+        on_delete=models.PROTECT,
+        related_name='historial_reimpresiones',
+        verbose_name="Boleto"
+    )
+    tipo = models.CharField(max_length=25, choices=TIPOS, verbose_name="Tipo de reimpresión")
+    numero_control = models.PositiveIntegerField(
+        null=True, blank=True,
+        verbose_name="N° Control Constancia (Extravío)"
+    )
+    qr_anterior = models.CharField(max_length=50, blank=True, verbose_name="QR anterior invalidado")
+    qr_nuevo = models.CharField(max_length=50, blank=True, verbose_name="QR nuevo válido")
+    motivo = models.CharField(max_length=150, blank=True, verbose_name="Observación / Motivo")
+    oficina = models.ForeignKey(Oficina, on_delete=models.PROTECT, verbose_name="Oficina")
+    operador = models.ForeignKey(UsuarioEmpresa, on_delete=models.PROTECT, verbose_name="Operador")
+    fecha_hora = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y hora")
+
+    class Meta:
+        verbose_name = "Reimpresión de Boleto"
+        verbose_name_plural = "Reimpresiones de Boletos"
+        ordering = ['-fecha_hora']
+
+    def __str__(self):
+        return f"Reimpresión #{self.id} - Boleto {self.boleto.numero_boleto}"

@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-{% load static %}
-{% load humanize %}
+{% load static humanize %}
+
 {% block title %}Confirmación - Viba-Web{% endblock %}
 
 {% block extra_css %}
@@ -22,8 +22,8 @@
         padding: 9px 10px;
         text-align: center;
     }
-    
-    /* ⭐ Regla base para el logo en pantalla */
+
+    /* Regla base para el logo en pantalla */
     .logo-impresion {
         display: block;
         max-width: 145px;
@@ -86,9 +86,7 @@
     /* ESTILOS EXCLUSIVOS PARA IMPRESIÓN TÉRMICA (80mm) */
     @media print {
         @page { margin: 3mm 0 0 0; size: 80mm auto; }
-<!--
-        @page { margin: 0; size: 80mm auto; }
--->
+
         html, body {
             background: #fff !important;
             margin: 0 !important;
@@ -199,6 +197,13 @@
             border-top: 1.5px dashed #000 !important;
         }
     }
+@media print {
+    .corte-antes-tercer-talon {
+        break-before: page !important;
+        page-break-before: always !important;
+        margin-top: 0 !important;
+    }
+}
 </style>
 {% endblock %}
 
@@ -208,7 +213,17 @@
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-3 mb-3 no-print">
         <div class="d-flex align-items-center gap-2">
             <i class="bi bi-check-circle text-success fs-2"></i>
-            <h3 class="mb-0 fw-bold text-dark">¡Venta Exitosa!</h3>
+            <h3 class="mb-0 fw-bold text-dark">
+                {% if es_reimpresion %}
+                    {% if es_extravio %}
+                        Reimpresión por Extravío + Constancia
+                    {% else %}
+                        Boleto Reimpreso
+                    {% endif %}
+                {% else %}
+                    ¡Venta Exitosa!
+                {% endif %}
+            </h3>
         </div>
 
         <div class="d-grid gap-2 d-sm-flex justify-content-sm-end">
@@ -221,14 +236,12 @@
         </div>
     </div>
 
-    <p class="text-muted no-print text-center mb-4">Código de transacción: <strong>{{ transaccion.codigo }}</strong></p>
-
+    <!-- 1. BOLETO(S) DE 3 PARTES (80MM) -->
     {% for boleto in boletos %}
     <div class="boleto-container">
 
         <!-- ENCABEZADO DEL BOLETO -->
         <div class="bg-header text-center">
-            <!-- ⭐ LOGO (Sin estilo en línea) -->
             {% if logo_empresa_url %}
                 <img src="{{ logo_empresa_url }}" alt="Logo" class="logo-impresion">
             {% else %}
@@ -236,8 +249,29 @@
                     {{ empresa_nombre|upper|default:"VIBA-WEB" }}
                 </h3>
             {% endif %}
+            {% if rif_empresa %}
+                <div class="text-small fw-bold" style="margin: 1px 0 0 0;">RIF: {{ rif_empresa }}</div>
+            {% endif %}
             <p class="text-small" style="margin: 2px 0 0 0;">OFICINA: {{ transaccion.oficina_venta.nombre|upper|default:"TAQUILLA" }}</p>
         </div>
+
+        <!-- COLETILLA DE REIMPRESIÓN / EXTRAVÍO -->
+        {% if es_reimpresion %}
+        <div style="background: #fff3cd; border: 1.5px solid #000; padding: 4px 6px; text-align: center; margin: 5px 6px 0 6px;">
+            {% if es_extravio %}
+                <strong style="font-size: 10px; letter-spacing: 0.4px; text-transform: uppercase; display: block;">
+                    REIMPRESIÓN POR EXTRAVÍO
+                </strong>
+                <small class="fw-bold" style="font-size: 8.5px; text-transform: uppercase;">
+                    Personal e intransferible · Exigir Cédula al abordar
+                </small>
+            {% else %}
+                <strong style="font-size: 10.5px; letter-spacing: 0.6px; text-transform: uppercase;">
+                    BOLETO REIMPRESO
+                </strong>
+            {% endif %}
+        </div>
+        {% endif %}
 
         <!-- AVISO DE AUTO-CHEQUEO -->
         {% if boleto.estado == 'usado' %}
@@ -333,7 +367,9 @@
 
             <!-- TALÓN 2: LIQUIDACIÓN (CON SERIAL / NÚMERO DE BOLETO DESTACADO) -->
             <div class="bg-liquidacion text-center">
-                <div class="fw-bold text-uppercase" style="font-size: 10px;">Liquidación · Serial <span class="serial-talon">{{ boleto.numero_boleto }}</span></div>
+                <div class="fw-bold text-uppercase" style="font-size: 10px;">
+                    Liquidación · Serial{% if es_reimpresion %}<span class="serial-talon" style="white-space: pre;"> R:  {{ boleto.numero_boleto }}</span>{% else %} <span class="serial-talon">{{ boleto.numero_boleto }}</span>{% endif %}
+                </div>
                 <div class="text-small">Factura: <strong>{{ transaccion.codigo }}</strong></div>
                 <div class="text-small">Ruta: <strong>{{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}</strong></div>
                 <div class="text-small">Puesto: <strong class="serial-talon">{{ boleto.asiento.numero }}</strong> | Fecha: <strong>{{ transaccion.viaje.fecha|date:'d/m/Y' }}</strong></div>
@@ -364,13 +400,19 @@
                 <p style="margin: 0;">Op: {{ transaccion.vendido_por.first_name|default:"Sistema"|lower|title }} · {{ transaccion.fecha_creacion|date:"d/m/Y h:i A" }}</p>
                 <p style="margin: 2px 0 0 0; font-weight: bold;">¡Gracias por preferirnos!</p>
             </div>
-
+            
+            <div class="corte-antes-tercer-talon"></div>
             <!-- TALÓN 3: CONTROL DE OFICINA (CON SERIAL Y PUESTO DESTACADOS) -->
             <div class="bg-liquidacion talon-oficina-compacto text-small">
                 <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <span class="serial-talon">{{ boleto.numero_boleto }}</span>
+                    {% if es_reimpresion %}
+                        <span class="serial-talon" style="white-space: pre;">R:  {{ boleto.numero_boleto }}</span>
+                    {% else %}
+                        <span class="serial-talon">{{ boleto.numero_boleto }}</span>
+                    {% endif %}
                     <span class="fw-bold">{{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}</span>
                 </div>
+                
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2px;">
                     <span>Viaje: <strong>{{ transaccion.viaje.fecha|date:'d/m/Y' }}</strong></span>
                     <span>Puesto: <strong class="serial-talon">{{ boleto.asiento.numero }}</strong></span>
@@ -388,10 +430,138 @@
     </div>
     {% endfor %}
 
+    <!-- 2. CONSTANCIA DE REEMISIÓN POR EXTRAVÍO (IMPRESA DESPUÉS DEL BOLETO) -->
+    {% if es_extravio and registro_reimpresion %}
+    {% with boleto=boletos.0 %}
+    <div class="boleto-container">
+        <div class="bg-header text-center">
+            {% if logo_empresa_url %}
+                <img src="{{ logo_empresa_url }}" alt="Logo" class="logo-impresion">
+            {% else %}
+                <h3 style="margin: 0; font-size: 15px; letter-spacing: 0.8px; font-weight: 800;">
+                    {{ empresa_nombre|upper|default:"VIBA-WEB" }}
+                </h3>
+            {% endif %}
+            <div class="fw-bold text-uppercase" style="font-size: 11px; margin-top: 2px;">
+                {{ empresa_nombre|upper|default:"VIBA-WEB" }}
+            </div>
+            {% if rif_empresa %}
+                <div class="fw-bold text-uppercase" style="font-size: 9.5px; margin-top: 2px;">
+                    RIF: {{ rif_empresa }}
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="boleto-cuerpo" style="padding: 8px 10px;">
+            <div class="separator-dashed"></div>
+            <div class="text-center fw-bold text-uppercase" style="font-size: 10px; line-height: 1.25;">
+                CONSTANCIA DE REEMISIÓN DE BOLETO<br>POR EXTRAVÍO DEL PASAJERO
+            </div>
+            <div class="separator-dashed"></div>
+
+            <div class="d-flex justify-content-between text-small">
+                <span>Control N°: <strong>{{ registro_reimpresion.numero_control|stringformat:"06d" }}</strong></span>
+                <span>Fecha: <strong>{{ registro_reimpresion.fecha_hora|date:"d/m/Y h:i A" }}</strong></span>
+            </div>
+            <div class="text-small mt-1">
+                Taquilla: <strong>{{ registro_reimpresion.oficina.nombre|upper }}</strong>
+            </div>
+
+            <div class="separator-dashed"></div>
+
+            <div class="section-title">Datos del Titular</div>
+            <div class="text-small">Pasajero: <strong>{{ boleto.pasajero_nombre|upper }}</strong></div>
+            <div class="text-small">Doc. Identidad: <strong>{{ boleto.pasajero_cedula|upper }}</strong></div>
+            <div class="text-small">Teléfono: <strong>{{ boleto.pasajero_telefono|default:boleto.pasajero_whatsapp|default:"N/A" }}</strong></div>
+
+            <div class="separator-dashed"></div>
+
+            <div class="section-title">Datos del Servicio</div>
+            <div class="text-small">Ruta: <strong>{{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}</strong></div>
+            <div class="text-small">Salida: <strong>{{ transaccion.viaje.fecha|date:"d/m/Y" }} - {{ transaccion.viaje.hora|time:"h:i A" }}</strong></div>
+            <div class="d-flex justify-content-between text-small">
+                <span>Unidad: <strong>{{ transaccion.viaje.bus.numero_bus|default:transaccion.viaje.bus.placa }}</strong></span>
+                <span>Asiento: <strong>{{ boleto.asiento.numero }}</strong></span>
+            </div>
+
+            <div class="separator-dashed"></div>
+
+            <div class="section-title">Referencia del Título de Transporte</div>
+            <div class="text-small">Boleto N°: <strong>#{{ boleto.numero_boleto }}</strong></div>
+            <div class="text-small">QR Anterior: <strong>ANULADO / REVOCADO</strong> <span style="font-size: 8px;">({{ registro_reimpresion.qr_anterior }})</span></div>
+            <div class="text-small">QR Reemitido: <strong>ACTIVO</strong> <span style="font-size: 8px;">({{ registro_reimpresion.qr_nuevo }})</span></div>
+
+            <div class="separator-dashed"></div>
+
+            <div class="section-title">Condiciones y Descargo de Responsabilidad</div>
+            <p class="text-small" style="margin: 2px 0; text-align: justify; line-height: 1.25;">
+                1. El titular declara bajo su responsabilidad el extravío del boleto físico original <strong>#{{ boleto.numero_boleto }}</strong>.
+            </p>
+            <p class="text-small" style="margin: 2px 0; text-align: justify; line-height: 1.25;">
+                2. Con esta reimpresión, el ejemplar anterior y su código QR quedan <strong>DEFINITIVAMENTE ANULADOS Y SIN VALOR</strong> para abordar, reembolsar o cambiar.
+            </p>
+            <p class="text-small" style="margin: 2px 0; text-align: justify; line-height: 1.25;">
+                3. Este duplicado es <strong>personal e intransferible</strong>. Para abordar la unidad deberá presentar este boleto junto con su <strong>Cédula de Identidad o Pasaporte original vigente</strong>.
+            </p>
+            <p class="text-small" style="margin: 2px 0; text-align: justify; line-height: 1.25;">
+                4. La empresa queda exenta de responsabilidad por el uso indebido o intento de abordaje con el ejemplar extraviado.
+            </p>
+
+            <div class="separator-dashed"></div>
+
+            <div class="text-center" style="margin-top: 28px;">
+                <div style="border-top: 1px solid #000; width: 85%; margin: 0 auto 2px auto;"></div>
+                <div class="text-small fw-bold">FIRMA DEL PASAJERO</div>
+                <div class="text-small">C.I. / Pasaporte: {{ boleto.pasajero_cedula|upper }}</div>
+            </div>
+
+            <div class="text-center" style="margin-top: 10px;">
+                <div style="width: 24mm; height: 28mm; border: 1.5px solid #000; margin: 0 auto 2px auto;"></div>
+                <div class="text-small fw-bold">HUELLA DIGITAL (PULGAR DER.)</div>
+            </div>
+
+            <div class="text-center" style="margin-top: 28px;">
+                <div style="border-top: 1px solid #000; width: 85%; margin: 0 auto 2px auto;"></div>
+                <div class="text-small fw-bold">SELLO Y FIRMA DE TAQUILLA</div>
+                <div class="text-small">Operador: {{ empleado.user.get_full_name|default:empleado.user.username|upper }}</div>
+            </div>
+
+            <div class="separator-dashed"></div>
+            <div class="text-center fw-bold text-small">
+                * ANEXAR COPIA DE CÉDULA AL CIERRE DE CAJA *
+            </div>
+        </div>
+    </div>
+    {% endwith %}
+    {% endif %}
+
     <div class="text-center no-print mt-4 mb-5">
         <a href="{% url 'core:taquilla_inicio' %}" class="btn btn-outline-primary btn-lg">
             <i class="bi bi-ticket-perforated"></i> Vender otro boleto
         </a>
     </div>
 </div>
+
+{% if auto_imprimir %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    let yaDisparo = false;
+    function imprimirUnaVez() {
+        if (yaDisparo) return;
+        yaDisparo = true;
+        setTimeout(function () {
+            window.print();
+        }, 300);
+    }
+
+    window.addEventListener('afterprint', function () {
+        setTimeout(function () {
+            window.location.href = "{% url 'core:taquilla_inicio' %}";
+        }, 350);
+    });
+
+    imprimirUnaVez();
+});
+</script>
+{% endif %}
 {% endblock %}

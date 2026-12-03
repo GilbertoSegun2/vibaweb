@@ -650,3 +650,139 @@ def obtener_comision_oficina_para_liquidacion(boleto, viaje, oficina_fallback=No
     tarifa = Decimal(str(getattr(boleto, "monto_tarifa_usd", cero) or cero))
     calc = calcular_comision_oficina_boleto(tarifa, oficina_venta)
     return min(max(cero, calc["monto_usd"]), max(cero, tarifa))
+    
+# ⭐ FUNCIONES PARA SINCRONIZAR ASIENTOS AL CAMBIAR DE BUS
+
+ESTADOS_OCUPADOS_VIAJE = ['vendido', 'usado', 'pendiente_verificacion']
+
+
+def _normalizar_num_asiento_util(valor):
+    """Normaliza el número de asiento para comparaciones (quita ceros a la izquierda)."""
+    if valor is None:
+        return ''
+    texto = str(valor).strip()
+    if texto.isdigit():
+        return str(int(texto))
+    return texto.upper()
+
+
+def sincronizar_asientos_al_cambiar_bus(viaje, bus_anterior):
+    """
+    Sincroniza los asientos de un viaje al cambiar de bus:
+    - Valida que todos los puestos ocupados existan en la plantilla del nuevo bus.
+    - Conserva los Asiento que tengan Boleto vinculado (no toca su estado ni su FK).
+    - Elimina los Asiento libres/elementos viejos que no tengan boletos.
+    - Crea los asientos y posiciones faltantes según la nueva plantilla.
+    """
+    from django.core.exceptions import ValidationError
+    from django.db import transaction
+    from .models import Asiento, Boleto, PlantillaAsiento, Viaje
+
+    bus_nuevo = viaje.bus
+    if not bus_nuevo or not bus_nuevo.plantilla:
+        raise ValidationError(
+            f"El bus {getattr(bus_nuevo, 'placa', '')} no tiene una plantilla asignada."
+        )
+
+    posiciones_nuevas = list(
+        PlantillaAsiento.objects.filter(plantilla=bus_nuevo.plantilla).order_by('piso', 'fila', 'columna')
+    )
+    if not posiciones_nuevas:
+        raise ValidationError(
+            f"La plantilla {bus_nuevo.plantilla.nombre} no tiene posiciones definidas."
+        )
+
+    with transaction.atomic():
+        viaje_db = Viaje.objects.select_for_update().get(pk=viaje.pk)
+
+        # 1. Obtener los números de asiento ya ocupados (con boletos activos)
+        boletos_ocupados = Boleto.objects.select_related('asiento').filter(
+            viaje=viaje_db,
+            estado__in=ESTADOS_OCUPADOS_VIAJE,
+            asiento__isnull=False,
+        )
+        numeros_ocupados = {
+            _normalizar_num_asiento_util(b.asiento.numero)
+            for b in boletos_ocupados
+            if b.asiento and b.asiento.numero
+        }
+
+        # 2. Obtener los asientos válidos de la nueva plantilla
+        mapa_asientos_nuevos = {}
+        numeros_validos_nuevos = set()
+        for pos in posiciones_nuevas:
+            if pos.tipo == 'asiento' and pos.numero:
+                clave = _normalizar_num_asiento_util(pos.numero)
+                numeros_validos_nuevos.add(clave)
+                mapa_asientos_nuevos[clave] = pos
+
+        # 3. Validar que todos los asientos ocupados existan en el nuevo bus
+        faltantes = sorted(numeros_ocupados - numeros_validos_nuevos)
+        if faltantes:
+            raise ValidationError(
+                "No se puede cambiar el bus porque los puestos ya vendidos "
+                f"{', '.join(faltantes)} no existen en el nuevo bus. "
+                "Reprograma o reubica esos boletos primero."
+            )
+
+        # 4. Identificar los asientos que tienen algún boleto (para no borrarlos)
+        ids_asientos_con_boleto = set(
+            Boleto.objects.filter(viaje=viaje_db, asiento__isnull=False)
+            .values_list('asiento_id', flat=True)
+        )
+
+        # 5. Conservar y actualizar los asientos con boletos; eliminar los libres
+        asientos_conservados_por_clave = {}
+        for asiento in Asiento.objects.filter(viaje=viaje_db):
+            clave = _normalizar_num_asiento_util(asiento.numero)
+            if asiento.id in ids_asientos_con_boleto and clave in mapa_asientos_nuevos:
+                # Conservar el asiento y actualizar su posición según la nueva plantilla
+                pos = mapa_asientos_nuevos[clave]
+                asiento.numero = pos.numero
+                asiento.fila = pos.fila
+                asiento.columna = pos.columna
+                asiento.piso = pos.piso
+                asiento.lado = pos.lado
+                asiento.tipo = pos.tipo
+                asiento.save(update_fields=['numero', 'fila', 'columna', 'piso', 'lado', 'tipo'])
+                asientos_conservados_por_clave[clave] = asiento
+            elif asiento.id not in ids_asientos_con_boleto:
+                # Eliminar asientos libres anteriores
+                asiento.delete()
+
+        # 6. Crear los asientos faltantes y los elementos del nuevo mapa
+        nuevos_objetos = []
+        for pos in posiciones_nuevas:
+            if pos.tipo == 'asiento':
+                clave = _normalizar_num_asiento_util(pos.numero)
+                if clave in asientos_conservados_por_clave:
+                    continue
+                nuevos_objetos.append(
+                    Asiento(
+                        viaje=viaje_db,
+                        numero=pos.numero,
+                        fila=pos.fila,
+                        columna=pos.columna,
+                        piso=pos.piso,
+                        lado=pos.lado,
+                        tipo=pos.tipo,
+                        estado='disponible',
+                    )
+                )
+            else:
+                # Escaleras, baños, etc.
+                nuevos_objetos.append(
+                    Asiento(
+                        viaje=viaje_db,
+                        numero='',
+                        fila=pos.fila,
+                        columna=pos.columna,
+                        piso=pos.piso,
+                        lado=pos.lado,
+                        tipo=pos.tipo,
+                        estado='bloqueado',
+                    )
+                )
+
+        if nuevos_objetos:
+            Asiento.objects.bulk_create(nuevos_objetos)

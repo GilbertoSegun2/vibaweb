@@ -16,6 +16,7 @@ from django.contrib.auth import authenticate, login as auth_login, logout as aut
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.db import models, transaction
 from django.db.models import Q, Count
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
@@ -34,6 +35,7 @@ from .models import (
     PlantillaBus, PlantillaAsiento, Ruta, RutaParada, Suscripcion,
     Pistero, SesionActiva, Conductor, Liquidacion, GastoLiquidacion,
     TipoGasto, Parametro, PasajeroListinMenor, NotaDebitoLiquidacion,
+    ReimpresionBoleto,
 )
 from .forms import RegistroForm, LoginForm, PagoWebForm, PasajeroForm, PasarelaVirtualForm
 
@@ -1746,49 +1748,46 @@ def taquilla_confirmacion(request, transaccion_id):
     except UsuarioEmpresa.DoesNotExist:
         messages.error(request, "No tiene permisos para acceder a la taquilla.")
         return redirect('core:inicio')
-    
+
     transaccion = get_object_or_404(Transaccion, id=transaccion_id)
     boletos = transaccion.boletos.all().order_by('asiento__numero')
     pagos = transaccion.pagos.all()
-    
-    # ⭐ Calcular origen y destino real de cada boleto
+
     for boleto in boletos:
         boleto.imagen_qr = generar_imagen_qr_base64(boleto.codigo_qr)
-        
-        # Origen
+
         if boleto.orden_origen:
             parada_origen = transaccion.viaje.ruta.paradas.filter(orden=boleto.orden_origen).first()
             boleto.origen_nombre = parada_origen.oficina.nombre if parada_origen else transaccion.viaje.ruta.origen.nombre
         else:
             boleto.origen_nombre = transaccion.viaje.ruta.origen.nombre
-        
-        # Destino
+
         if boleto.orden_destino:
             parada_destino = transaccion.viaje.ruta.paradas.filter(orden=boleto.orden_destino).first()
             boleto.destino_nombre = parada_destino.oficina.nombre if parada_destino else 'Sin destino'
         else:
             boleto.destino_nombre = 'Sin destino'
 
-    # ⭐ LÓGICA PARA OBTENER EL LOGO (AGREGADO AQUÍ)
-    logo_param = obtener_parametro('150', default='')
-    logo_url = ''
-    
-    if logo_param and not str(logo_param).startswith('bi-'):
-        if str(logo_param).startswith(('http://', 'https://', '/')):
-            logo_url = str(logo_param)
-        else:
-            from django.templatetags.static import static
-            ruta = str(logo_param) if '/' in str(logo_param) else f"img/iconos/{logo_param}"
-            logo_url = static(ruta.lstrip('/'))
     logo_url = _resolver_url_logo('154', '150')
+    rif_empresa = str(obtener_parametro('2', default='') or '').strip()
+
+    # Evita que se vuelva a auto-imprimir si se recarga taquilla_confirmacion
+    clave_sesion = f"boleto_auto_impreso_{transaccion.id}"
+    auto_imprimir = not request.session.get(clave_sesion, False)
+    if auto_imprimir:
+        request.session[clave_sesion] = True
+
     return render(request, 'taquilla/confirmacion.html', {
         'transaccion': transaccion,
         'boletos': boletos,
         'pagos': pagos,
         'empleado': empleado,
-        'fecha_venta': transaccion.fecha_creacion, 
-        'formato_impresion': obtener_parametro('176', default=1), 
-        'logo_empresa_url': logo_url, # Ahora sí, la variable existe
+        'fecha_venta': transaccion.fecha_creacion,
+        'formato_impresion': obtener_parametro('176', default=1),
+        'logo_empresa_url': logo_url,
+        'rif_empresa': rif_empresa,
+        'auto_imprimir': auto_imprimir,
+        'es_reimpresion': False,
     })
 
 @login_required
@@ -1836,7 +1835,7 @@ def registro_usuario(request):
                 last_name=data.get('last_name', '')
             )
 
-            minutos_expiracion = int(obtener_parametro('188', default=15))
+            minutos_expiracion = int(obtener_parametro('188', default=1))
             
             codigo = str(random.randint(100000, 999999))
             cliente = Cliente.objects.create(
@@ -2794,153 +2793,286 @@ def taquilla_consultar_boleto(request):
     busqueda = request.GET.get('q', '').strip()
 
     if busqueda:
-        boleto = Boleto.objects.filter(numero_boleto__iexact=busqueda).first()
+        boleto = Boleto.objects.select_related(
+            'viaje', 'viaje__ruta', 'asiento',
+            'transaccion', 'transaccion__oficina_venta',
+            'vendido_por', 'chequeado_por'
+        ).filter(numero_boleto__iexact=busqueda).first()
         if boleto:
             movimientos = MovimientoAsiento.objects.filter(
                 boleto_relacionado=boleto
             ).order_by('-fecha_hora')
 
-    if request.method == 'POST' and request.POST.get('accion') == 'activar':
+    if request.method == 'POST':
+        accion = request.POST.get('accion')
         boleto_id = request.POST.get('boleto_id')
-        password = request.POST.get('password')
-        boleto = get_object_or_404(Boleto.objects.select_related('viaje', 'asiento', 'transaccion'), id=boleto_id)
+        boleto = get_object_or_404(
+            Boleto.objects.select_related(
+                'viaje', 'viaje__ruta', 'viaje__bus',
+                'asiento', 'transaccion', 'transaccion__oficina_venta',
+                'transaccion__vendido_por'
+            ),
+            id=boleto_id
+        )
+        url_retorno = f"{request.path}?q={boleto.numero_boleto}"
 
-        if boleto.estado not in ['usado', 'liquidado']:
+        # Candado global: solo se pueden ejecutar acciones sobre boletos de la misma oficina
+        oficina_boleto_id = getattr(boleto.transaccion, 'oficina_venta_id', None)
+        if not oficina_boleto_id or oficina_boleto_id != empleado.oficina_id:
             messages.error(
                 request,
-                f"No se puede reactivar el boleto {boleto.numero_boleto}. "
-                f"Estado actual: {boleto.get_estado_display()}. "
-                f"Solo se reactivan boletos chequeados o liquidados."
+                f"Solo puede ejecutar acciones sobre boletos emitidos en su oficina ({empleado.oficina.nombre})."
             )
-            return redirect('core:taquilla_consultar_boleto')
+            return redirect(url_retorno)
 
-        if not request.user.check_password(password):
-            messages.error(request, "Clave incorrecta. No puede reactivar el boleto.")
-            return redirect('core:taquilla_consultar_boleto')
+        # 1. REACTIVAR BOLETO (usado / liquidado -> vendido)
+        if accion == 'activar':
+            password = request.POST.get('password')
 
-        with transaction.atomic():
-            estado_anterior = boleto.estado
-            viaje = boleto.viaje
-            tasa_bcv = Decimal(str(obtener_parametro('107', default=0)))
+            if boleto.estado not in ['usado', 'liquidado']:
+                messages.error(
+                    request,
+                    f"No se puede reactivar el boleto {boleto.numero_boleto}. "
+                    f"Estado actual: {boleto.get_estado_display()}. "
+                    f"Solo se reactivan boletos chequeados o liquidados."
+                )
+                return redirect(url_retorno)
 
-            boleto.estado = 'vendido'
-            boleto.fecha_chequeo = None
-            boleto.chequeado_por = None
-            boleto.save()
+            if not request.user.check_password(password):
+                messages.error(request, "Clave incorrecta. No puede reactivar el boleto.")
+                return redirect(url_retorno)
 
-            # Liberar el puesto del bus para que quede disponible
-            asiento = boleto.asiento
-            asiento.estado = 'disponible'
-            asiento.reservado_por = None
-            asiento.reservado_hasta = None
-            asiento.save()
+            with transaction.atomic():
+                estado_anterior = boleto.estado
+                viaje = boleto.viaje
+                tasa_bcv = Decimal(str(obtener_parametro('107', default=0)))
 
-            # Si estaba liquidado, recalcular la liquidación activa del viaje sin este boleto
-            if estado_anterior == 'liquidado' and viaje:
-                liq_activa = Liquidacion.objects.select_for_update().filter(
-                    viaje=viaje, estado='activa'
-                ).first()
-                if liq_activa:
-                    boletos_restantes = Boleto.objects.filter(
-                        viaje=viaje, estado='liquidado'
+                boleto.estado = 'vendido'
+                boleto.fecha_chequeo = None
+                boleto.chequeado_por = None
+                boleto.save()
+
+                asiento = boleto.asiento
+                asiento.estado = 'disponible'
+                asiento.reservado_por = None
+                asiento.reservado_hasta = None
+                asiento.save()
+
+                if estado_anterior == 'liquidado' and viaje:
+                    liq_activa = Liquidacion.objects.select_for_update().filter(
+                        viaje=viaje, estado='activa'
+                    ).first()
+                    if liq_activa:
+                        boletos_restantes = Boleto.objects.filter(
+                            viaje=viaje, estado='liquidado'
+                        )
+                        nuevo_bruto_usd = sum(
+                            (b.monto_tarifa_usd for b in boletos_restantes), Decimal('0.00')
+                        ).quantize(Decimal('0.01'))
+                        nuevo_bruto_bs = (nuevo_bruto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
+                        nuevo_monto_empresa = (
+                            nuevo_bruto_usd * (liq_activa.porcentaje_empresa / Decimal('100'))
+                        ).quantize(Decimal('0.01'))
+                        nuevo_neto_usd = (
+                            nuevo_bruto_usd
+                            - liq_activa.total_gastos_antes_usd
+                            - nuevo_monto_empresa
+                            - liq_activa.total_gastos_despues_usd
+                        ).quantize(Decimal('0.01'))
+                        nuevo_neto_bs = (nuevo_neto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
+
+                        liq_activa.total_bruto_usd = nuevo_bruto_usd
+                        liq_activa.total_bruto_bs = nuevo_bruto_bs
+                        liq_activa.monto_porcentaje_empresa_usd = nuevo_monto_empresa
+                        liq_activa.neto_a_pagar_usd = nuevo_neto_usd
+                        liq_activa.neto_a_pagar_bs = nuevo_neto_bs
+                        liq_activa.save()
+
+                    if boleto.transaccion and not Boleto.objects.filter(
+                        transaccion=boleto.transaccion, estado='liquidado'
+                    ).exists():
+                        boleto.transaccion.numero_liquidacion = None
+                        boleto.transaccion.save(update_fields=['numero_liquidacion'])
+
+                MovimientoAsiento.objects.create(
+                    asiento=asiento,
+                    tipo='desbloqueo',
+                    estado_anterior=estado_anterior,
+                    estado_nuevo='vendido',
+                    usuario=request.user,
+                    motivo=(
+                        f"Boleto reactivado ({estado_anterior} -> vendido), puesto liberado y retirado de liquidación. "
+                        f"Boleto: {boleto.numero_boleto}"
+                    ),
+                    boleto_relacionado=boleto
+                )
+
+            messages.success(request, f"Boleto {boleto.numero_boleto} reactivado y puesto liberado exitosamente.")
+            return redirect(url_retorno)
+
+        # 2. ANULAR BOLETO (solo estado 'vendido' y vendido HOY por su vendedor original)
+        if accion == 'anular':
+            password = request.POST.get('password')
+
+            if boleto.estado != 'vendido':
+                messages.error(
+                    request,
+                    f"No se puede anular el boleto {boleto.numero_boleto}. "
+                    f"Estado actual: {boleto.get_estado_display()}. "
+                    f"Solo se anulan boletos con estado 'Vendido'."
+                )
+                return redirect(url_retorno)
+
+            hoy = timezone.localtime(timezone.now()).date()
+            fecha_venta_boleto = timezone.localtime(boleto.fecha_venta).date()
+            if fecha_venta_boleto < hoy:
+                messages.error(
+                    request,
+                    f"No se puede anular el boleto {boleto.numero_boleto}. "
+                    f"Fue vendido el {fecha_venta_boleto.strftime('%d/%m/%Y')} y la caja de esa fecha ya fue cerrada. "
+                    f"Solo se pueden anular boletos vendidos el día de HOY."
+                )
+                return redirect(url_retorno)
+
+            if not boleto.vendido_por:
+                messages.error(request, "Este boleto no tiene un vendedor registrado.")
+                return redirect(url_retorno)
+
+            if not boleto.vendido_por.check_password(password):
+                messages.error(request, "Clave incorrecta. Solo el taquillero que vendió el boleto puede anularlo.")
+                return redirect(url_retorno)
+
+            with transaction.atomic():
+                boleto.estado = 'anulado'
+                boleto.save()
+
+                asiento = boleto.asiento
+                asiento.estado = 'disponible'
+                asiento.reservado_por = None
+                asiento.reservado_hasta = None
+                asiento.save()
+
+                MovimientoAsiento.objects.create(
+                    asiento=asiento,
+                    tipo='cancelacion',
+                    estado_anterior='vendido',
+                    estado_nuevo='disponible',
+                    usuario=request.user,
+                    motivo=f'Boleto anulado por el taquillero original. Boleto: {boleto.numero_boleto}',
+                    boleto_relacionado=boleto
+                )
+
+            messages.success(request, f"Boleto {boleto.numero_boleto} anulado exitosamente.")
+            return redirect(url_retorno)
+
+        # 3. REIMPRIMIR / REIMPRIMIR POR EXTRAVÍO (solo estado 'vendido' de esta oficina)
+        if accion in ('reimprimir', 'reimprimir_extravio'):
+            if boleto.estado != 'vendido':
+                messages.error(
+                    request,
+                    f"No se puede reimprimir el boleto {boleto.numero_boleto}. "
+                    f"Estado actual: {boleto.get_estado_display()}. Solo se reimprimen boletos con estado 'Vendido'."
+                )
+                return redirect(url_retorno)
+
+            es_extravio = (accion == 'reimprimir_extravio')
+            if es_extravio:
+                cedula_ingresada = (request.POST.get('cedula_confirmacion') or '').strip().upper()
+                ced_bd = (boleto.pasajero_cedula or '').strip().upper().replace('.', '').replace('-', '')
+                ced_in = cedula_ingresada.replace('.', '').replace('-', '')
+                if not ced_in or ced_bd != ced_in:
+                    messages.error(
+                        request,
+                        "La cédula ingresada no coincide con el titular del boleto. No se realizó la reimpresión por extravío."
                     )
-                    nuevo_bruto_usd = sum(
-                        (b.monto_tarifa_usd for b in boletos_restantes), Decimal('0.00')
-                    ).quantize(Decimal('0.01'))
-                    nuevo_bruto_bs = (nuevo_bruto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
-                    nuevo_monto_empresa = (
-                        nuevo_bruto_usd * (liq_activa.porcentaje_empresa / Decimal('100'))
-                    ).quantize(Decimal('0.01'))
-                    nuevo_neto_usd = (
-                        nuevo_bruto_usd
-                        - liq_activa.total_gastos_antes_usd
-                        - nuevo_monto_empresa
-                        - liq_activa.total_gastos_despues_usd
-                    ).quantize(Decimal('0.01'))
-                    nuevo_neto_bs = (nuevo_neto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
+                    return redirect(url_retorno)
 
-                    liq_activa.total_bruto_usd = nuevo_bruto_usd
-                    liq_activa.total_bruto_bs = nuevo_bruto_bs
-                    liq_activa.monto_porcentaje_empresa_usd = nuevo_monto_empresa
-                    liq_activa.neto_a_pagar_usd = nuevo_neto_usd
-                    liq_activa.neto_a_pagar_bs = nuevo_neto_bs
-                    liq_activa.save()
+            with transaction.atomic():
+                boleto_lock = Boleto.objects.select_for_update().get(pk=boleto.pk)
 
-                if boleto.transaccion and not Boleto.objects.filter(
-                    transaccion=boleto.transaccion, estado='liquidado'
-                ).exists():
-                    boleto.transaccion.numero_liquidacion = None
-                    boleto.transaccion.save(update_fields=['numero_liquidacion'])
+                if boleto_lock.estado != 'vendido' or getattr(boleto_lock.transaccion, 'oficina_venta_id', None) != empleado.oficina_id:
+                    messages.error(request, "El estado o la oficina del boleto no permiten la reimpresión.")
+                    return redirect(url_retorno)
 
-            MovimientoAsiento.objects.create(
-                asiento=asiento,
-                tipo='desbloqueo',
-                estado_anterior=estado_anterior,
-                estado_nuevo='vendido',
-                usuario=request.user,
-                motivo=(
-                    f"Boleto reactivado ({estado_anterior} -> vendido), puesto liberado y retirado de liquidación. "
-                    f"Boleto: {boleto.numero_boleto}"
-                ),
-                boleto_relacionado=boleto
-            )
+                qr_anterior = boleto_lock.codigo_qr
+                qr_nuevo = qr_anterior
+                numero_control = None
 
-        messages.success(request, f"Boleto {boleto.numero_boleto} reactivado y puesto liberado exitosamente.")
-        return redirect('core:taquilla_consultar_boleto')
+                if es_extravio:
+                    qr_nuevo = generar_codigo_qr()
+                    boleto_lock.codigo_qr = qr_nuevo
+                    ultimo_ctrl = ReimpresionBoleto.objects.filter(
+                        tipo='extravio_pasajero',
+                        numero_control__isnull=False
+                    ).aggregate(models.Max('numero_control'))['numero_control__max'] or 0
+                    numero_control = ultimo_ctrl + 1
+                    motivo_texto = f"Extravío pasajero (Ctrl #{numero_control:06d}; QR anterior {qr_anterior} revocado)"
+                else:
+                    motivo_texto = (request.POST.get('motivo_reimpresion') or 'Falla de impresora / sin papel').strip()
 
-    if request.method == 'POST' and request.POST.get('accion') == 'anular':
-        boleto_id = request.POST.get('boleto_id')
-        password = request.POST.get('password')
-        boleto = get_object_or_404(Boleto, id=boleto_id)
+                boleto_lock.reimpresiones = (boleto_lock.reimpresiones or 0) + 1
+                boleto_lock.ultima_reimpresion = timezone.now()
+                boleto_lock.reimpreso_por = empleado
+                boleto_lock.motivo_reimpresion = motivo_texto[:120]
+                boleto_lock.save(update_fields=[
+                    'codigo_qr', 'reimpresiones', 'ultima_reimpresion',
+                    'reimpreso_por', 'motivo_reimpresion'
+                ])
 
-        if boleto.estado != 'vendido':
-            messages.error(
-                request, 
-                f"No se puede anular el boleto {boleto.numero_boleto}. "
-                f"Estado actual: {boleto.get_estado_display()}. "
-                f"Solo se anulan boletos con estado 'Vendido'."
-            )
-            return redirect('core:taquilla_consultar_boleto')
+                registro_reimpresion = ReimpresionBoleto.objects.create(
+                    boleto=boleto_lock,
+                    tipo='extravio_pasajero' if es_extravio else 'falla_impresora',
+                    numero_control=numero_control,
+                    qr_anterior=qr_anterior,
+                    qr_nuevo=qr_nuevo,
+                    motivo=motivo_texto[:150],
+                    oficina=empleado.oficina,
+                    operador=empleado,
+                )
 
-        hoy = timezone.localtime(timezone.now()).date()
-        fecha_venta_boleto = timezone.localtime(boleto.fecha_venta).date()
-        if fecha_venta_boleto < hoy:
-            messages.error(
-                request, 
-                f"No se puede anular el boleto {boleto.numero_boleto}. "
-                f"Fue vendido el {fecha_venta_boleto.strftime('%d/%m/%Y')} y la caja de esa fecha ya fue cerrada. "
-                f"Solo se pueden anular boletos vendidos el día de HOY."
-            )
-            return redirect('core:taquilla_consultar_boleto')
+                tipo_mov = 'reimpresion' if any(t[0] == 'reimpresion' for t in MovimientoAsiento.TIPOS) else 'desbloqueo'
+                MovimientoAsiento.objects.create(
+                    asiento=boleto_lock.asiento,
+                    tipo=tipo_mov,
+                    estado_anterior='vendido',
+                    estado_nuevo='vendido',
+                    usuario=request.user,
+                    motivo=motivo_texto[:200],
+                    boleto_relacionado=boleto_lock,
+                )
+                boleto = boleto_lock
 
-        if not boleto.vendido_por:
-            messages.error(request, "Este boleto no tiene un vendedor registrado.")
-            return redirect('core:taquilla_consultar_boleto')
+            transaccion = boleto.transaccion
+            pagos = transaccion.pagos.all()
+            boleto.imagen_qr = generar_imagen_qr_base64(boleto.codigo_qr)
 
-        if not boleto.vendido_por.check_password(password):
-            messages.error(request, "Clave incorrecta. Solo el taquillero que vendió el boleto puede anularlo.")
-            return redirect('core:taquilla_consultar_boleto')
+            if boleto.orden_origen:
+                parada_origen = transaccion.viaje.ruta.paradas.filter(orden=boleto.orden_origen).first()
+                boleto.origen_nombre = parada_origen.oficina.nombre if parada_origen else transaccion.viaje.ruta.origen.nombre
+            else:
+                boleto.origen_nombre = transaccion.viaje.ruta.origen.nombre
 
-        with transaction.atomic():
-            boleto.estado = 'anulado'
-            boleto.save()
+            if boleto.orden_destino:
+                parada_destino = transaccion.viaje.ruta.paradas.filter(orden=boleto.orden_destino).first()
+                boleto.destino_nombre = parada_destino.oficina.nombre if parada_destino else 'Sin destino'
+            else:
+                boleto.destino_nombre = 'Sin destino'
 
-            asiento = boleto.asiento
-            asiento.estado = 'disponible'
-            asiento.reservado_por = None
-            asiento.reservado_hasta = None
-            asiento.save()
-
-            MovimientoAsiento.objects.create(
-                asiento=asiento, tipo='cancelacion',
-                estado_anterior='vendido', estado_nuevo='disponible',
-                usuario=request.user,
-                motivo=f'Boleto anulado por el taquillero original. Boleto: {boleto.numero_boleto}',
-                boleto_relacionado=boleto
-            )
-
-        messages.success(request, f"Boleto {boleto.numero_boleto} anulado exitosamente.")
-        return redirect('core:taquilla_consultar_boleto')
+            return render(request, 'taquilla/confirmacion.html', {
+                'transaccion': transaccion,
+                'boletos': [boleto],
+                'pagos': pagos,
+                'empleado': empleado,
+                'fecha_venta': transaccion.fecha_creacion,
+                'formato_impresion': obtener_parametro('176', default=1),
+                'logo_empresa_url': _resolver_url_logo('154', '150'),
+                'empresa_nombre': str(obtener_parametro('1', default='Viba-Web') or '').strip(),
+                'rif_empresa': str(obtener_parametro('2', default='') or '').strip(),
+                'auto_imprimir': True,
+                'es_reimpresion': True,
+                'es_extravio': es_extravio,
+                'registro_reimpresion': registro_reimpresion,
+            })
 
     return render(request, 'taquilla/consultar_boleto.html', {
         'boleto': boleto,
@@ -3059,7 +3191,7 @@ def reenviar_codigo_verificacion(request):
         messages.info(request, "Tu email ya fue verificado. Puedes iniciar sesión.")
         return redirect('core:login')
     
-    minutos_expiracion = int(obtener_parametro('188', default=15))
+    minutos_expiracion = int(obtener_parametro('188', default=1))
     codigo = str(random.randint(100000, 999999))
     
     cliente.codigo_verificacion = codigo
@@ -3731,27 +3863,34 @@ def taquilla_liquidar(request):
                     messages.warning(request, "No hay boletos abordados (escaneados) para liquidar en este viaje.")
                     return redirect(f"{reverse('core:taquilla_liquidar')}?viaje_id={viaje_id}&origen={origen_id}&destino={destino_id}")
                 
+                # ⭐ LEER PARÁMETRO 189 (SUMAR SEGURO EN LIQUIDACIÓN)
+                incluir_seguro_en_liquidacion = bool(obtener_parametro('189', default=False))
+
                 total_bruto_usd = Decimal('0.00')
                 total_comision_oficina = Decimal('0.00')
+                total_seguro_liquidacion = Decimal('0.00')
 
                 for b in todos_los_boletos:
-                    # Obtener la comisión histórica (guardada en el boleto)
-                    comision_boleto = obtener_comision_oficina_para_liquidacion(
-                        b, viaje, empleado.oficina
-                    )
+                    comision_boleto = obtener_comision_oficina_para_liquidacion(b, viaje, empleado.oficina)
                     total_comision_oficina += comision_boleto
                     
-                    # El bruto real es la tarifa MENOS la comisión histórica
+                    tarifa_boleto = Decimal(str(b.monto_tarifa_usd or 0))
+                    seguro_boleto = Decimal(str(b.monto_seguro_usd or 0)) if incluir_seguro_en_liquidacion else Decimal('0.00')
+                    
+                    if incluir_seguro_en_liquidacion:
+                        total_seguro_liquidacion += seguro_boleto
+                    
+                    # Monto bruto = (tarifa + seguro) - comisión
                     aporte_boleto = max(
                         Decimal('0.00'),
-                        Decimal(str(b.monto_tarifa_usd or 0)) - comision_boleto
+                        (tarifa_boleto + seguro_boleto) - comision_boleto
                     )
                     total_bruto_usd += aporte_boleto
 
                 total_bruto_usd = total_bruto_usd.quantize(Decimal('0.01'))
                 total_comision_oficina = total_comision_oficina.quantize(Decimal('0.01'))
+                total_seguro_liquidacion = total_seguro_liquidacion.quantize(Decimal('0.01'))
 
-                # Calcular el % de la empresa sobre el bruto (que ya tiene la comisión restada)
                 total_bruto_bs = (total_bruto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
                 monto_empresa_usd = (total_bruto_usd * (porcentaje_empresa / Decimal('100'))).quantize(Decimal('0.01'))
                 
@@ -3936,6 +4075,7 @@ def taquilla_liquidar(request):
         'gastos_antes': _gastos_ordenados_por_uso('antes'),
         'gastos_despues': _gastos_ordenados_por_uso('despues'),
         'menores_listin': menores_listin,
+        'incluir_seguro_en_liquidacion': bool(obtener_parametro('189', default=False)),
     })
 
 
@@ -4115,7 +4255,7 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         Boleto.objects.filter(
             viaje=liquidacion.viaje,
             estado__in=['liquidado', 'usado']
-        ).select_related('asiento', 'transaccion', 'transaccion__oficina_venta').order_by('asiento__numero'),
+        ).select_related('asiento', 'transaccion', 'transaccion__oficina_venta').order_by('numero_boleto'),
         liquidacion.viaje
     )
 
@@ -4266,6 +4406,8 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'nota_seguro_pct_num': numeros_notas.get('seguro_pct'),
         'nota_despues_num': numeros_notas.get('despues'),
         'nota_socio_num': numeros_notas.get('socio'),
+        'incluir_seguro_en_liquidacion': bool(obtener_parametro('189', default=False)),
+        'total_seguro_liquidacion': liquidacion.total_seguro_liquidacion_usd if hasattr(liquidacion, 'total_seguro_liquidacion_usd') else Decimal('0.00'),
     })
     
         
@@ -4611,3 +4753,69 @@ def _asignar_numeros_notas_debito_oficina(liquidacion, notas_requeridas):
             oficina_lock.save(update_fields=['ultimo_numero_nota_debito'])
 
     return existentes
+    
+@login_required
+def taquilla_reimprimir_boleto(request):
+    try:
+        empleado = request.user.usuarioempresa
+    except UsuarioEmpresa.DoesNotExist:
+        messages.error(request, "No tiene permisos para acceder a la taquilla.")
+        return redirect('core:inicio')
+
+    rif_empresa = str(obtener_parametro('2', default='') or '').strip()
+    logo_url = _resolver_url_logo('154', '150')
+
+    if request.method == 'POST':
+        busqueda = (request.POST.get('numero_boleto') or '').strip()
+        if not busqueda:
+            messages.error(request, "Ingresa el número o serial del boleto a reimprimir.")
+            return render(request, 'taquilla/reimprimir_boleto.html', {'rif_empresa': rif_empresa})
+
+        boleto = Boleto.objects.select_related(
+            'transaccion', 'transaccion__viaje', 'transaccion__viaje__ruta',
+            'transaccion__viaje__bus', 'transaccion__oficina_venta',
+            'transaccion__vendido_por', 'asiento'
+        ).filter(
+            models.Q(numero_boleto__iexact=busqueda) | models.Q(codigo_qr__iexact=busqueda)
+        ).first()
+
+        if not boleto:
+            messages.error(request, f"No se encontró ningún boleto con el serial '{busqueda}'.")
+            return render(request, 'taquilla/reimprimir_boleto.html', {'rif_empresa': rif_empresa})
+
+        # Si tu modelo Boleto tiene campo `reimpresiones` (IntegerField), descomenta estas 2 líneas:
+        # boleto.reimpresiones = (boleto.reimpresiones or 0) + 1
+        # boleto.save(update_fields=['reimpresiones'])
+
+        transaccion = boleto.transaccion
+        pagos = transaccion.pagos.all()
+        boleto.imagen_qr = generar_imagen_qr_base64(boleto.codigo_qr)
+
+        if boleto.orden_origen:
+            parada_origen = transaccion.viaje.ruta.paradas.filter(orden=boleto.orden_origen).first()
+            boleto.origen_nombre = parada_origen.oficina.nombre if parada_origen else transaccion.viaje.ruta.origen.nombre
+        else:
+            boleto.origen_nombre = transaccion.viaje.ruta.origen.nombre
+
+        if boleto.orden_destino:
+            parada_destino = transaccion.viaje.ruta.paradas.filter(orden=boleto.orden_destino).first()
+            boleto.destino_nombre = parada_destino.oficina.nombre if parada_destino else 'Sin destino'
+        else:
+            boleto.destino_nombre = 'Sin destino'
+
+        return render(request, 'taquilla/confirmacion.html', {
+            'transaccion': transaccion,
+            'boletos': [boleto],
+            'pagos': pagos,
+            'empleado': empleado,
+            'fecha_venta': transaccion.fecha_creacion,
+            'formato_impresion': obtener_parametro('176', default=1),
+            'logo_empresa_url': logo_url,
+            'rif_empresa': rif_empresa,
+            'auto_imprimir': True,
+            'es_reimpresion': True,
+        })
+
+    return render(request, 'taquilla/reimprimir_boleto.html', {
+        'rif_empresa': rif_empresa,
+    })
