@@ -58,6 +58,11 @@
         body:not(.modo-80mm):not(.modo-listin) .bloque-listin {
             display: none !important;
         }
+        {% if not imprimir_notas_debito %}
+        body:not(.modo-80mm):not(.modo-listin) .notas-debito-media-carta {
+            display: none !important;
+        }
+        {% endif %}
         body:not(.modo-80mm):not(.modo-listin) .vista-carta .tabla-boletos-compacta th,
         body:not(.modo-80mm):not(.modo-listin) .vista-carta .tabla-boletos-compacta td {
             padding: 1.5px 5px !important;
@@ -456,7 +461,7 @@
         </div>
     </div>
 
-    {% if liquidacion.gastos.all %}
+    {% if imprimir_notas_debito and liquidacion.gastos.all %}
     <div class="notas-debito-media-carta mt-4">
         {% for gasto in liquidacion.gastos.all %}
         <div class="nota-debito-media-carta d-flex flex-column justify-content-between">
@@ -468,12 +473,18 @@
                         {% endif %}
                         <div>
                             <div class="fw-bold small text-uppercase">{{ nombre_empresa }}</div>
+                            {% if rif_empresa %}
+                                <div class="small text-muted">RIF: {{ rif_empresa }}</div>
+                            {% endif %}
                             <div class="fw-bold">NOTA DE DÉBITO</div>
                             <small>Liq. N°: <strong>{{ liquidacion.numero_liquidacion }}</strong></small>
                         </div>
                     </div>
                     <div class="text-end small">
                         <div><strong>N°:</strong> {{ gasto.id }}</div>
+                        <div class="fw-bold">
+                            Total: ${{ gasto.monto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs. {{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}
+                        </div>
                         <div>{{ liquidacion.fecha_liquidacion|date:"d/m/Y h:i A" }}</div>
                     </div>
                 </div>
@@ -490,7 +501,8 @@
                     </div>
                 </div>
                 <div class="p-2 border bg-light small">
-                    <strong>Concepto:</strong> {{ gasto.concepto }}
+                    <div>{{ concepto_nd_liquidacion }}</div>
+                    <div class="mt-1"><strong>Concepto gasto:</strong> {{ gasto.concepto }}</div>
                 </div>
             </div>
             <div class="d-flex justify-content-between align-items-end border-top pt-2 small">
@@ -707,20 +719,32 @@
     <div style="font-size: 8.5px; text-align: right; margin-top: 3px;">
         Imp. #{{ liquidacion.veces_impreso }} · <span class="fecha-hora-impresion-copia">{% now "d/m/Y h:i:s A" %}</span>
     </div>
-
-    {% if seguro_local_usd > 0 or monto_empresa_neto_usd > 0 %}
+        
+    {% if imprimir_notas_debito and seguro_local_usd > 0 or imprimir_notas_debito and monto_empresa_neto_usd > 0 %}
     <div class="nota-80mm">
+        {% if logo_impresion_url %}
+            <div style="text-align: center; margin-bottom: 2px;">
+                <img src="{{ logo_impresion_url }}" alt="{{ nombre_empresa }}" style="max-height: 30px; max-width: 100%; object-fit: contain; filter: grayscale(100%) contrast(160%);">
+            </div>
+        {% endif %}
         <div style="text-align: center; font-weight: bold;">
             <div>{{ nombre_empresa|upper }}</div>
+            {% if rif_empresa %}
+                <div style="font-weight: normal; font-size: 9px;">RIF: {{ rif_empresa }}</div>
+            {% endif %}
             <div>NOTA DE DEBITO Nro: {{ nota_seguro_pct_num }}</div>
+            <div style="font-size: 9.5px; margin-top: 1px;">
+                TOTAL: ${{ total_nota_seguro_pct_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ total_nota_seguro_pct_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}
+            </div>
         </div>
         <div class="sep"></div>
+        <div style="font-size: 9px;">{{ concepto_nd_liquidacion }}</div>
+        <div class="sep"></div>
         <div><strong>Liq. Nro:</strong> {{ liquidacion.numero_liquidacion }}</div>
+        <div class="sep"></div>
         <div><strong>Origen:</strong> {{ liquidacion.oficina_liquidacion.nombre }}</div>
         <div><strong>Destino:</strong> {{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre }}</div>
         <div><strong>Fecha/Hora:</strong> {{ liquidacion.viaje.fecha|date:"d/m/Y" }} {{ liquidacion.viaje.hora|time:"h:i A" }}</div>
-        <div><strong>Unidad:</strong> {{ liquidacion.bus.numero_bus|default:liquidacion.bus.placa }} ({{ liquidacion.bus.placa }})</div>
-        <div><strong>Dueño:</strong> {{ liquidacion.dueno.nombre }}</div>
         <div class="sep"></div>
         {% if seguro_local_usd > 0 %}
         <div class="fila-kv">
@@ -741,18 +765,30 @@
     </div>
     {% endif %}
 
-    {% if gastos_despues_normales %}
+    {% if imprimir_notas_debito and gastos_despues_normales %}
     <div class="nota-80mm">
+        {% if logo_impresion_url %}
+            <div style="text-align: center; margin-bottom: 2px;">
+                <img src="{{ logo_impresion_url }}" alt="{{ nombre_empresa }}" style="max-height: 30px; max-width: 100%; object-fit: contain; filter: grayscale(100%) contrast(160%);">
+            </div>
+        {% endif %}
         <div style="text-align: center; font-weight: bold;">
             <div>{{ nombre_empresa|upper }}</div>
+            {% if rif_empresa %}
+                <div style="font-weight: normal; font-size: 9px;">RIF: {{ rif_empresa }}</div>
+            {% endif %}
             <div>NOTA DE DEBITO Nro: {{ nota_despues_num }}</div>
+            <div style="font-size: 9.5px; margin-top: 1px;">
+                TOTAL: ${{ total_gastos_despues_normales_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ total_gastos_despues_normales_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}
+            </div>
         </div>
+        <div class="sep"></div>
+        <div style="font-size: 9px;">{{ concepto_nd_liquidacion }}</div>
         <div class="sep"></div>
         <div><strong>Liq. Nro:</strong> {{ liquidacion.numero_liquidacion }}</div>
         <div><strong>Origen:</strong> {{ liquidacion.oficina_liquidacion.nombre }}</div>
         <div><strong>Destino:</strong> {{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre }}</div>
         <div><strong>Fecha/Hora:</strong> {{ liquidacion.viaje.fecha|date:"d/m/Y" }} {{ liquidacion.viaje.hora|time:"h:i A" }}</div>
-        <div><strong>Unidad:</strong> {{ liquidacion.bus.numero_bus|default:liquidacion.bus.placa }} ({{ liquidacion.bus.placa }})</div>
         <div><strong>Tipo:</strong> Después del Porcentaje</div>
         <div class="sep"></div>
         {% for gasto in gastos_despues_normales %}
@@ -768,18 +804,30 @@
     </div>
     {% endif %}
 
-    {% if gastos_ingresos_socio %}
+    {% if imprimir_notas_debito and gastos_ingresos_socio %}
     <div class="nota-80mm">
+        {% if logo_impresion_url %}
+            <div style="text-align: center; margin-bottom: 2px;">
+                <img src="{{ logo_impresion_url }}" alt="{{ nombre_empresa }}" style="max-height: 30px; max-width: 100%; object-fit: contain; filter: grayscale(100%) contrast(160%);">
+            </div>
+        {% endif %}
         <div style="text-align: center; font-weight: bold;">
             <div>{{ nombre_empresa|upper }}</div>
+            {% if rif_empresa %}
+                <div style="font-weight: normal; font-size: 9px;">RIF: {{ rif_empresa }}</div>
+            {% endif %}
             <div>NOTA DE DEBITO Nro: {{ nota_socio_num }}</div>
+            <div style="font-size: 9.5px; margin-top: 1px;">
+                TOTAL: ${{ total_ingresos_socio_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ total_ingresos_socio_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}
+            </div>
         </div>
+        <div class="sep"></div>
+        <div style="font-size: 9px;">{{ concepto_nd_liquidacion }}</div>
         <div class="sep"></div>
         <div><strong>Liq. Nro:</strong> {{ liquidacion.numero_liquidacion }}</div>
         <div><strong>Origen:</strong> {{ liquidacion.oficina_liquidacion.nombre }}</div>
         <div><strong>Destino:</strong> {{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre }}</div>
         <div><strong>Fecha/Hora:</strong> {{ liquidacion.viaje.fecha|date:"d/m/Y" }} {{ liquidacion.viaje.hora|time:"h:i A" }}</div>
-        <div><strong>Unidad:</strong> {{ liquidacion.bus.numero_bus|default:liquidacion.bus.placa }} ({{ liquidacion.bus.placa }})</div>
         <div><strong>Tipo:</strong> Ingresos del Socio (Post-%)</div>
         <div class="sep"></div>
         {% for gasto in gastos_ingresos_socio %}
@@ -799,7 +847,7 @@
     </div>
     {% endif %}
 
-    {% if seguro_local_usd > 0 or liquidacion.monto_porcentaje_empresa_usd > 0 or gastos_despues_normales or gastos_ingresos_socio %}
+    {% if imprimir_notas_debito and seguro_local_usd > 0 or imprimir_notas_debito and liquidacion.monto_porcentaje_empresa_usd > 0 or imprimir_notas_debito and gastos_despues_normales or imprimir_notas_debito and gastos_ingresos_socio %}
     <div class="corte-final-80mm"></div>
     {% endif %}
 </div>

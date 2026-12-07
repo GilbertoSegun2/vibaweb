@@ -38,6 +38,7 @@ from .models import (
     ReimpresionBoleto,
 )
 from .forms import RegistroForm, LoginForm, PagoWebForm, PasajeroForm, PasarelaVirtualForm
+from .permissions import empleado_requerido
 
 from .utils import (
     obtener_parametro, liberar_reservas_vencidas, generar_codigo_transaccion,
@@ -50,6 +51,7 @@ from .utils import (
     es_expresos_merida,
 )
     
+
 
 # ============================================================
 # FUNCIONES AUXILIARES DE SEGURIDAD Y TRAMOS
@@ -1222,6 +1224,8 @@ def ayuda(request):
 # ============================================================
 # VISTAS DE TAQUILLA (EMPLEADOS)
 # ============================================================
+@login_required
+@empleado_requerido()
 def taquilla_inicio(request):
     viajes_con_reservas = Viaje.objects.filter(
         asientos__estado='reservado',
@@ -1291,6 +1295,8 @@ def taquilla_inicio(request):
         'fecha_seleccionada': fecha_str, 'tasa_bcv': tasa_bcv,
     })
 
+@login_required
+@empleado_requerido()
 def taquilla_mapa(request, viaje_id):
     if not request.user.is_authenticated:
         return redirect('core:login')
@@ -1428,6 +1434,7 @@ def taquilla_mapa(request, viaje_id):
     })
 
 @login_required
+@empleado_requerido()
 def taquilla_cobrar(request, viaje_id):
     if not request.user.is_authenticated:
         return redirect('core:login')
@@ -1820,6 +1827,7 @@ def taquilla_cobrar(request, viaje_id):
     })
 
 @login_required
+@empleado_requerido()
 def taquilla_confirmacion(request, transaccion_id):
     try:
         empleado = request.user.usuarioempresa
@@ -1854,7 +1862,9 @@ def taquilla_confirmacion(request, transaccion_id):
     auto_imprimir = not request.session.get(clave_sesion, False)
     if auto_imprimir:
         request.session[clave_sesion] = True
-
+    
+    dominio_web_empresa = str(obtener_parametro('6', default='') or '').strip()
+    
     return render(request, 'taquilla/confirmacion.html', {
         'transaccion': transaccion,
         'boletos': boletos,
@@ -1866,6 +1876,7 @@ def taquilla_confirmacion(request, transaccion_id):
         'rif_empresa': rif_empresa,
         'auto_imprimir': auto_imprimir,
         'es_reimpresion': False,
+        'dominio_web_empresa': dominio_web_empresa,
     })
 
 @login_required
@@ -2440,6 +2451,7 @@ def taquilla_ejecutar_transferencia(request):
         return JsonResponse({'ok': False, 'error': str(e)}, status=500)
 
 @login_required
+@empleado_requerido()
 def taquilla_buscar_boleto_reprogramar(request):
     if not hasattr(request.user, 'usuarioempresa'):
         return JsonResponse({'ok': False, 'error': 'No autorizado'}, status=403)
@@ -2460,6 +2472,7 @@ def taquilla_buscar_boleto_reprogramar(request):
     return JsonResponse({'ok': True, 'resultados': resultados})
 
 @login_required
+@empleado_requerido()
 def taquilla_reprogramar_cobro(request, viaje_id, boleto_id):
     if not hasattr(request.user, 'usuarioempresa'):
         return redirect('core:inicio')
@@ -2757,6 +2770,7 @@ def taquilla_api_desbloquear_asientos(request):
 # MÓDULO DE ABORDAJE Y CHEQUEO QR
 # ============================================================
 @login_required
+@empleado_requerido()
 def taquilla_escaner(request):
     try:
         empleado = request.user.usuarioempresa
@@ -2859,6 +2873,7 @@ def taquilla_cerrar_venta(request, viaje_id):
         return JsonResponse({'ok': False, 'error': 'Viaje no encontrado.'}, status=404)
         
 @login_required
+@empleado_requerido()
 def taquilla_consultar_boleto(request):
     try:
         empleado = request.user.usuarioempresa
@@ -3135,7 +3150,9 @@ def taquilla_consultar_boleto(request):
                 boleto.destino_nombre = parada_destino.oficina.nombre if parada_destino else 'Sin destino'
             else:
                 boleto.destino_nombre = 'Sin destino'
-
+                
+            dominio_web_empresa = str(obtener_parametro('6', default='') or '').strip()
+            
             return render(request, 'taquilla/confirmacion.html', {
                 'transaccion': transaccion,
                 'boletos': [boleto],
@@ -3150,6 +3167,7 @@ def taquilla_consultar_boleto(request):
                 'es_reimpresion': True,
                 'es_extravio': es_extravio,
                 'registro_reimpresion': registro_reimpresion,
+                'dominio_web_empresa': dominio_web_empresa,
             })
 
     return render(request, 'taquilla/consultar_boleto.html', {
@@ -3797,6 +3815,9 @@ def api_marcar_no_show(request):
     except Exception as e:
         return JsonResponse({'ok': False, 'error': str(e)}, status=500)
 
+@require_POST
+@login_required
+@empleado_requerido()
 def taquilla_anular_liquidacion(request, liquidacion_id):
     try:
         empleado = request.user.usuarioempresa
@@ -3947,6 +3968,7 @@ def _calcular_montos_liquidacion_vfp(boletos_qs, oficina_liquidacion, *args, **k
     }
 
 @login_required
+@empleado_requerido()
 def taquilla_liquidar(request):
     try:
         empleado = request.user.usuarioempresa
@@ -4378,6 +4400,7 @@ def api_buscar_bus(request):
 
 
 @login_required
+@empleado_requerido()
 def taquilla_liquidacion_detalle(request, liquidacion_id):
     try:
         empleado = request.user.usuarioempresa
@@ -4485,7 +4508,31 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         liquidacion,
         notas_requeridas,
     )
+    
+    imprimir_notas_debito = bool(obtener_parametro('190', default=True))
 
+    plantilla_concepto_nd = str(
+        obtener_parametro(
+            '191',
+            default='Tome nota que en esta fecha hemos procedido a efectuar un debito a su cuenta por concepto  de  liquidacion NRO.'
+        ) or 'Tome nota que en esta fecha hemos procedido a efectuar un debito a su cuenta por concepto  de  liquidacion NRO.'
+    ).strip()
+
+    nro_liq_str = str(liquidacion.numero_liquidacion or '').strip()
+    if nro_liq_str and nro_liq_str not in plantilla_concepto_nd:
+        sep = '' if plantilla_concepto_nd.endswith(('.', ':')) else ' '
+        concepto_nd_liquidacion = f"{plantilla_concepto_nd}{sep}{nro_liq_str}"
+    else:
+        concepto_nd_liquidacion = plantilla_concepto_nd
+        
+    total_nota_seguro_pct_usd = (
+        (seguro_local_usd or Decimal('0.00'))
+        + (monto_empresa_neto_usd or Decimal('0.00'))
+    )
+    total_gastos_despues_normales_usd = sum(
+        (g.monto_usd for g in gastos_despues_normales), Decimal('0.00')
+    )
+    
     return render(request, 'taquilla/liquidacion_detalle.html', {
         'liquidacion': liquidacion,
         'gastos': gastos,
@@ -4519,6 +4566,10 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'nota_socio_num': numeros_notas.get('socio'),
         'incluir_seguro_en_liquidacion': calc['param_189'],
         'total_seguro_liquidacion': calc['total_monto_seguro_usd'],
+        'imprimir_notas_debito': imprimir_notas_debito,
+        'concepto_nd_liquidacion': concepto_nd_liquidacion,
+        'total_nota_seguro_pct_usd': total_nota_seguro_pct_usd,
+        'total_gastos_despues_normales_usd': total_gastos_despues_normales_usd,
     })
 
     
@@ -4559,7 +4610,7 @@ def _proximo_correlativo_maleta(contador):
         letra = 'A' if letra >= 'Z' else chr(ord(letra) + 1)
     return f"{num:03d}{letra}"
 
-
+@login_required
 @empleado_requerido()
 def taquilla_tickets_maleta(request):
     empleado = request.user.usuarioempresa
@@ -4613,7 +4664,7 @@ def taquilla_tickets_maleta(request):
     }
     return render(request, 'taquilla/tickets_maleta.html', context)
 
-
+@login_required
 @empleado_requerido()
 def taquilla_tickets_maleta_imprimir(request):
     lote = request.session.pop('tickets_maleta_imprimir', None)
@@ -4667,14 +4718,6 @@ def _obtener_datos_empresa_maleta():
             logo_url = static(ruta_rel.lstrip('/'))
 
     return nombre_empresa, logo_url
-
-    
-from django.db import transaction
-from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib import messages
-from .models import Oficina
-from .permissions import empleado_requerido
-
 
 def _avanzar_correlativo_oficina_maleta(oficina_lock, cantidad_tickets):
     """
@@ -4867,6 +4910,7 @@ def _asignar_numeros_notas_debito_oficina(liquidacion, notas_requeridas):
     return existentes
     
 @login_required
+@empleado_requerido()
 def taquilla_reimprimir_boleto(request):
     try:
         empleado = request.user.usuarioempresa
@@ -4914,6 +4958,8 @@ def taquilla_reimprimir_boleto(request):
             boleto.destino_nombre = parada_destino.oficina.nombre if parada_destino else 'Sin destino'
         else:
             boleto.destino_nombre = 'Sin destino'
+            
+        dominio_web_empresa = str(obtener_parametro('6', default='') or '').strip()
 
         return render(request, 'taquilla/confirmacion.html', {
             'transaccion': transaccion,
@@ -4926,6 +4972,7 @@ def taquilla_reimprimir_boleto(request):
             'rif_empresa': rif_empresa,
             'auto_imprimir': True,
             'es_reimpresion': True,
+            'dominio_web_empresa': dominio_web_empresa,
         })
 
     return render(request, 'taquilla/reimprimir_boleto.html', {
