@@ -58,10 +58,10 @@
                     <div class="col-md-4">
                         <label class="form-label fw-bold text-success">% Empresa (Editable)</label>
                         <div class="input-group">
-                            <input type="text" inputmode="numeric" name="porcentaje_empresa" id="porcentaje_empresa" 
-                                   class="form-control text-end fw-bold monto-banco" 
-                                   value="{{ porcentaje_empresa|floatformat:2 }}" 
-                                   oninput="verificarCambioPorcentaje();">
+                            <input type="text" inputmode="numeric" name="porcentaje_empresa" id="porcentaje_empresa"
+                                   class="form-control text-end fw-bold monto-banco"
+                                   value="{{ porcentaje_empresa|floatformat:2 }}"
+                                   oninput="verificarCambioPorcentaje(); recalcularTotal();">
                             <span class="input-group-text">%</span>
                         </div>
                         <small id="aviso-porcentaje-modificado" class="text-danger fw-bold" style="display: none;">⚠️ Modificado del estándar ({{ porcentaje_empresa }}%)</small>
@@ -83,10 +83,29 @@
 
         <!-- BLOQUE 2: Boletos Abordados -->
         <div class="card shadow-sm mb-4">
-            <div class="card-header bg-success text-white">
-                <strong><i class="bi bi-ticket-perforated"></i> 2. Boletos Abordados (Tarifa Neta para Dueño)</strong>
+            <div class="card-header bg-success text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <strong><i class="bi bi-ticket-perforated"></i> 2. Boletos Abordados (Monto Base Liquidar)</strong>
+                <span id="badge-param-189" class="badge bg-light text-dark">
+                    Parámetro 189: {% if incluir_seguro_en_liquidacion %}Sí{% else %}No{% endif %}
+                </span>
             </div>
             <div class="card-body">
+                <div id="aviso-parametro-189" class="alert alert-light border py-2 mb-3 small">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <strong>Parámetro 189 (Sumar seguro en liquidación):</strong>
+                            <span id="texto-param-189" class="badge bg-secondary">{% if incluir_seguro_en_liquidacion %}Sí{% else %}No{% endif %}</span>
+                        </div>
+                        <div>
+                            <strong>Parámetro 100 (Valor seguro USD):</strong>
+                            <span id="texto-param-100" class="fw-bold">$0.00</span>
+                        </div>
+                    </div>
+                    <div id="detalle-regla-189" class="text-muted mt-1">
+                        Base por boleto según parámetros 100/189 y comisión de oficina aplicada cuando tarifa &gt; mínimo.
+                    </div>
+                </div>
+
                 <!-- AVISO INFORMATIVO DE PASAJEROS QUE NO ABORDARON (SIGUEN EN 'vendido') -->
                 <div id="alerta-no-abordaron" class="alert alert-secondary d-none">
                     <h6 class="fw-bold mb-1"><i class="bi bi-info-circle-fill"></i> Boletos vendidos sin abordar (<span id="count-no-abordaron">0</span>)</h6>
@@ -107,7 +126,7 @@
                                 <th>Boleto</th>
                                 <th>Pasajero</th>
                                 <th>Oficina Venta</th>
-                                <th class="text-end">Tarifa + Seguro USD</th>
+                                <th class="text-end">Monto Base USD</th>
                             </tr>
                         </thead>
                         <tbody id="lista-boletos"></tbody>
@@ -133,8 +152,8 @@
                 <!-- LEYENDA DE BOLETOS AJENOS -->
                 <div id="leyenda-ajenos" class="alert alert-warning mt-3 mb-0 d-none">
                     <small>
-                        <strong>* Nota de Caja:</strong> Los boletos marcados con asterisco (<strong>*</strong>) fueron vendidos por otras oficinas o por Web. 
-                        Su tarifa suma al Total Bruto del dueño, pero ese efectivo no está en su gaveta.
+                        <strong>* Nota de Caja:</strong> Los boletos marcados con asterisco (<strong>*</strong>) fueron vendidos por otras oficinas o por Web.
+                        Su monto suma al Total Bruto del dueño, pero ese efectivo no está en su gaveta.
                     </small>
                 </div>
             </div>
@@ -161,16 +180,24 @@
 
                 <div class="row mt-3 g-3">
                     <div class="col-md-3">
-                        <label class="fw-bold">Total Bruto Tarifa (USD):</label>
-                        <input type="text" id="resumen-bruto" class="form-control" readonly value="$ 0.00">
+                        <label class="fw-bold">Total Bruto (USD):</label>
+                        <input type="text" id="resumen-bruto" class="form-control fw-bold" readonly value="$ 0.00">
+                        <small class="text-muted" id="resumen-bruto-bs">Bs. 0.00</small>
+                    </div>
+                    <div class="col-md-3" id="fila-menos-seguro-liquidar" style="display: none;">
+                        <label class="fw-bold text-danger">Menos Seguro (USD):</label>
+                        <input type="text" id="resumen-menos-seguro" class="form-control text-danger fw-bold" readonly value="-$ 0.00">
+                        <small class="text-muted" id="resumen-menos-seguro-bs">Bs. 0.00</small>
                     </div>
                     <div class="col-md-3">
-                        <label class="fw-bold">Total Bruto (Bs.):</label>
-                        <input type="text" id="resumen-bruto-bs" class="form-control" readonly value="Bs. 0.00">
+                        <label class="fw-bold text-primary">Total Neto (Base % Empresa):</label>
+                        <input type="text" id="resumen-total-neto1" class="form-control fw-bold text-primary" readonly value="$ 0.00">
+                        <small class="text-muted" id="resumen-total-neto1-bs">Bs. 0.00</small>
                     </div>
                     <div class="col-md-3">
                         <label class="fw-bold">Monto % Empresa:</label>
                         <input type="text" id="resumen-empresa" class="form-control" readonly value="$ 0.00">
+                        <small class="text-muted" id="resumen-empresa-bs">Bs. 0.00</small>
                     </div>
                     <div class="col-md-3">
                         <label class="fw-bold text-success">Neto a Pagar (USD):</label>
@@ -185,7 +212,7 @@
                 </div>
 
                 <!-- Opcional: Registro rápido de niños/bebés sin pasaje para el listín -->
-                <div class="card border-info mb-3">
+                <div class="card border-info mb-3 mt-3">
                     <div class="card-header bg-light d-flex justify-content-between align-items-center py-2">
                         <span class="fw-bold small text-dark">
                             <i class="bi bi-person-plus"></i> Bebés / Niños sin pasaje (Solo Listín de esta salida)
@@ -194,12 +221,9 @@
                             + Agregar niño/bebé
                         </button>
                     </div>
-                    <div class="card-body py-2" id="contenedor-menores-listin">
-                        <!-- Filas dinámicas: menor_nombre[], menor_cedula[], menor_destino[] -->
-                    </div>
+                    <div class="card-body py-2" id="contenedor-menores-listin"></div>
                 </div>
 
-                <!-- Checkbox justo encima de Guardar y generar acta -->
                 <div class="form-check mb-2">
                     <input class="form-check-input" type="checkbox" name="imprimir_listin" id="imprimir_listin" value="1">
                     <label class="form-check-label fw-semibold" for="imprimir_listin">
@@ -210,7 +234,6 @@
                 <button type="submit" class="btn btn-success btn-lg w-100" id="btn-guardar-liquidacion">
                     <i class="bi bi-check-circle"></i> Guardar y generar acta
                 </button>
-                
             </div>
         </div>
     </form>
@@ -253,19 +276,18 @@
     let tasaBcv = parseFloat("{{ tasa_bcv|default:0 }}".replace(',', '.')) || 0;
     const porcentajeEstandar = parseFloat("{{ porcentaje_empresa|default:20 }}".replace(',', '.')) || 20;
 
+    let totalBrutoActual = 0;
+    let menosSeguroActual = 0;
+    let totalNeto1Actual = 0;
+
     function actualizarTasaBcvManual() {
         const inp = document.getElementById('tasa_bcv');
         if (!inp) return;
         const val = parseFloat(inp.value.replace(',', '.'));
         tasaBcv = (!isNaN(val) && val >= 0) ? val : 0;
-
-        const totalBrutoStr = document.getElementById('resumen-bruto').value.replace('$', '').trim();
-        const totalBruto = parseFloat(totalBrutoStr) || 0;
-        document.getElementById('resumen-bruto-bs').value = `Bs. ${(totalBruto * tasaBcv).toFixed(2)}`;
         recalcularTotal();
     }
 
-    // Listas independientes ordenadas por frecuencia de uso
     const gastosAntesDisponibles = [
         {% for g in gastos_antes %}
             { id: {{ g.id }}, nombre: "{{ g.nombre|escapejs }}" },
@@ -276,6 +298,33 @@
             { id: {{ g.id }}, nombre: "{{ g.nombre|escapejs }}" },
         {% endfor %}
     ];
+
+    function actualizarIndicadorParametro189(aplicaSeguroEnBruto, param189, param100) {
+        const badgeHeader = document.getElementById('badge-param-189');
+        const texto189 = document.getElementById('texto-param-189');
+        const texto100 = document.getElementById('texto-param-100');
+        const detalle189 = document.getElementById('detalle-regla-189');
+        const filaMenosSeguro = document.getElementById('fila-menos-seguro-liquidar');
+
+        if (badgeHeader) {
+            badgeHeader.innerText = `Parámetro 189: ${param189 ? 'Sí' : 'No'}`;
+        }
+        if (texto189) {
+            texto189.innerText = param189 ? 'Sí' : 'No';
+            texto189.className = `badge ${param189 ? 'bg-success' : 'bg-secondary'}`;
+        }
+        if (texto100) {
+            texto100.innerText = `$${(parseFloat(param100) || 0).toFixed(2)}`;
+        }
+        if (filaMenosSeguro) {
+            filaMenosSeguro.style.display = aplicaSeguroEnBruto ? 'block' : 'none';
+        }
+        if (detalle189) {
+            detalle189.innerText = aplicaSeguroEnBruto
+                ? 'Parámetro 189 = Sí y Parámetro 100 > 0: se suma el seguro al monto base por boleto, se muestra "Menos Seguro" y el % Empresa parte de Total Neto.'
+                : 'El seguro no se resta en "Menos Seguro"; Total Neto es igual a Total Bruto.';
+        }
+    }
 
     function cargarViaje(viajeId) {
         if (!viajeId) return;
@@ -289,12 +338,11 @@
                 document.getElementById('dueno').value = data.dueno || '';
                 document.getElementById('conductores_nombres').value = data.conductores || '';
 
-                // ⭐ Recuperar porcentaje y observación si ya existía liquidación activa
                 if (data.porcentaje_empresa !== null && data.porcentaje_empresa !== undefined) {
                     document.getElementById('porcentaje_empresa').value = parseFloat(data.porcentaje_empresa).toFixed(2);
                     verificarCambioPorcentaje();
                 }
-                
+
                 if (data.tasa_bcv !== null && data.tasa_bcv !== undefined) {
                     const inpTasa = document.getElementById('tasa_bcv');
                     if (inpTasa) {
@@ -302,37 +350,30 @@
                     }
                     tasaBcv = parseFloat(data.tasa_bcv) || 0;
                 }
-                
+
                 const obsEl = document.getElementById('observacion');
                 if (obsEl && data.observacion !== undefined && data.observacion !== null) {
                     obsEl.value = data.observacion;
                 }
 
-                // ⭐ Recuperar filas de gastos anteriores si existían
                 const containerAntes = document.getElementById('gastos-antes-container');
                 const containerDespues = document.getElementById('gastos-despues-container');
                 containerAntes.innerHTML = '';
                 containerDespues.innerHTML = '';
 
                 if (data.gastos_antes && data.gastos_antes.length > 0) {
-                    data.gastos_antes.forEach(g => {
-                        agregarFilaGastoConDatos('antes', g.concepto, g.monto_usd);
-                    });
+                    data.gastos_antes.forEach(g => agregarFilaGastoConDatos('antes', g.concepto, g.monto_usd));
                 }
-                
                 if (data.gastos_despues && data.gastos_despues.length > 0) {
-                    data.gastos_despues.forEach(g => {
-                        agregarFilaGastoConDatos('despues', g.concepto, g.monto_usd, !!g.pertenece_ingresos_socio);
-                    });
+                    data.gastos_despues.forEach(g => agregarFilaGastoConDatos('despues', g.concepto, g.monto_usd, !!g.pertenece_ingresos_socio));
                 }
-                
+
                 const tabla = document.getElementById('tabla-boletos');
                 const lista = document.getElementById('lista-boletos');
                 const info = document.getElementById('info-boletos');
                 const btnGuardar = document.getElementById('btn-guardar-liquidacion');
                 const segurosBox = document.getElementById('resumen-seguros-box');
 
-                // Mostrar aviso si hay boletos 'vendido' que no abordaron (siguen vigentes 365 días)
                 const alertaNoAbordaron = document.getElementById('alerta-no-abordaron');
                 const listaNoAbordaron = document.getElementById('lista-no-abordaron');
                 const countNoAbordaron = document.getElementById('count-no-abordaron');
@@ -349,7 +390,6 @@
                 }
 
                 lista.innerHTML = '';
-                let totalBrutoTarifa = 0;
                 let hayAjenos = false;
 
                 if (data.boletos.length === 0) {
@@ -357,6 +397,9 @@
                     tabla.classList.add('d-none');
                     segurosBox.classList.add('d-none');
                     if (btnGuardar) btnGuardar.disabled = true;
+                    totalBrutoActual = 0;
+                    menosSeguroActual = 0;
+                    totalNeto1Actual = 0;
                 } else {
                     info.innerHTML = `<p class="text-success mb-2 fw-bold">${data.boletos.length} boleto(s) abordado(s) listos para liquidar.</p>`;
                     tabla.classList.remove('d-none');
@@ -364,7 +407,7 @@
                     if (btnGuardar) btnGuardar.disabled = false;
 
                     data.boletos.forEach(b => {
-                        totalBrutoTarifa += parseFloat(b.monto_tarifa_usd);
+                        const montoBase = parseFloat(b.monto_base_liquidar) || 0;
                         let oficinaText = b.es_propio
                             ? '<span class="badge bg-secondary">Local</span>'
                             : `<span class="badge bg-danger">* ${b.oficina_venta}</span>`;
@@ -376,29 +419,15 @@
                                 <td><small>${b.numero_boleto}</small></td>
                                 <td>${b.nombre} <small class="text-muted">(${b.cedula})</small></td>
                                 <td>${oficinaText}</td>
-                                <td class="text-end fw-bold">$${parseFloat(b.monto_tarifa_usd).toFixed(2)}</td>
+                                <td class="text-end fw-bold">$${montoBase.toFixed(2)}</td>
                             </tr>
                         `;
                     });
-                    
-                    // ⭐ CALCULAR SUB TOTAL (SIN SEGURO) PARA LOS TOTALES
-                    const incluirSeguro = data.incluir_seguro || false;
-                    const totalSeguro = data.total_seguro || 0;
-                    const subtotalConSeguro = totalBrutoTarifa; // Ya tenemos la suma de tarifa + seguro
-                    const subtotalSinSeguro = subtotalConSeguro - totalSeguro;
 
-                    // Actualizar el resumen de la liquidación con el subtotal sin seguro
-                    document.getElementById('resumen-bruto').value = `$ ${subtotalSinSeguro.toFixed(2)}`;
-                    document.getElementById('resumen-bruto-bs').value = `Bs. ${(subtotalSinSeguro * tasaBcv).toFixed(2)}`;
+                    totalBrutoActual = parseFloat(data.total_bruto_usd) || 0;
+                    menosSeguroActual = parseFloat(data.menos_seguro_usd) || 0;
+                    totalNeto1Actual = parseFloat(data.total_neto1_usd) || 0;
 
-                    // Recalcular el % de la empresa sobre el subtotal sin seguro
-                    const porcentaje = parseFloat(document.getElementById('porcentaje_empresa').value) || 0;
-                    const montoEmpresa = subtotalSinSeguro * (porcentaje / 100);
-                    document.getElementById('resumen-empresa').value = `$ ${montoEmpresa.toFixed(2)}`;
-
-                    // Recalcular el neto
-                    recalcularTotal();
-                    
                     const segLocalUsd = parseFloat(data.seguro_local_usd || 0);
                     const segExtUsd = parseFloat(data.seguro_externo_usd || 0);
                     document.getElementById('seguro-local-texto').innerText =
@@ -407,16 +436,12 @@
                         `$${segExtUsd.toFixed(2)} / Bs. ${(segExtUsd * tasaBcv).toFixed(2)}`;
                 }
 
+                actualizarIndicadorParametro189(!!data.aplica_seguro_en_bruto, !!data.param_189, data.param_100);
+
                 const leyenda = document.getElementById('leyenda-ajenos');
                 if (hayAjenos) leyenda.classList.remove('d-none');
                 else leyenda.classList.add('d-none');
 
-                // ⭐ Calcular subtotal sin seguro
-                const totalSeguro = parseFloat(data.total_seguro || 0);
-                const subtotalSinSeguro = totalBrutoTarifa - totalSeguro;
-
-                document.getElementById('resumen-bruto').value = `$ ${subtotalSinSeguro.toFixed(2)}`;
-                document.getElementById('resumen-bruto-bs').value = `Bs. ${(subtotalSinSeguro * tasaBcv).toFixed(2)}`;
                 recalcularTotal();
             })
             .catch(err => console.error('Error:', err));
@@ -478,7 +503,7 @@
                 </select>
                 <input type="text" inputmode="numeric" name="gasto_${tipo}_monto[]"
                        class="form-control text-end fw-bold monto-banco"
-                       placeholder="0.00" value="${montoFormateado}">
+                       placeholder="0.00" value="${montoFormateado}" oninput="recalcularTotal()">
                 <button class="btn btn-outline-danger" type="button" onclick="this.closest('.fila-gasto-item').remove(); recalcularTotal()"><i class="bi bi-trash"></i></button>
             </div>
             ${socioExtraHtml}
@@ -503,7 +528,7 @@
     }
 
     let selectActivoNuevo = null;
-    
+
     function verificarNuevo(select, tipo) {
         if (select.value === 'NUEVO') {
             selectActivoNuevo = select;
@@ -566,21 +591,25 @@
 
                 const modalElement = document.getElementById('modalNuevoGasto');
                 const modal = bootstrap.Modal.getInstance(modalElement);
-                if (modal) {
-                    modal.hide();
-                }
+                if (modal) modal.hide();
             })
             .catch(err => console.error('Error:', err));
     }
-    
 
     function recalcularTotal() {
-        const totalBrutoStr = document.getElementById('resumen-bruto').value.replace('$', '').trim();
-        const totalBruto = parseFloat(totalBrutoStr) || 0;
+        document.getElementById('resumen-bruto').value = `$ ${totalBrutoActual.toFixed(2)}`;
+        document.getElementById('resumen-bruto-bs').innerText = `Bs. ${(totalBrutoActual * tasaBcv).toFixed(2)}`;
 
-        const porcentaje = parseFloat(document.getElementById('porcentaje_empresa').value) || 0;
-        const montoEmpresa = totalBruto * (porcentaje / 100);
+        document.getElementById('resumen-menos-seguro').value = `-$ ${menosSeguroActual.toFixed(2)}`;
+        document.getElementById('resumen-menos-seguro-bs').innerText = `Bs. ${(menosSeguroActual * tasaBcv).toFixed(2)}`;
+
+        document.getElementById('resumen-total-neto1').value = `$ ${totalNeto1Actual.toFixed(2)}`;
+        document.getElementById('resumen-total-neto1-bs').innerText = `Bs. ${(totalNeto1Actual * tasaBcv).toFixed(2)}`;
+
+        const porcentaje = parseFloat(document.getElementById('porcentaje_empresa').value.replace(',', '.')) || 0;
+        const montoEmpresa = totalNeto1Actual * (porcentaje / 100);
         document.getElementById('resumen-empresa').value = `$ ${montoEmpresa.toFixed(2)}`;
+        document.getElementById('resumen-empresa-bs').innerText = `Bs. ${(montoEmpresa * tasaBcv).toFixed(2)}`;
 
         let totalGastosAntes = 0;
         document.querySelectorAll('#gastos-antes-container input[name="gasto_antes_monto[]"]').forEach(inp => {
@@ -592,7 +621,7 @@
             totalGastosDespues += parseFloat(inp.value) || 0;
         });
 
-        const neto = totalBruto - totalGastosAntes - montoEmpresa - totalGastosDespues;
+        const neto = totalNeto1Actual - totalGastosAntes - montoEmpresa - totalGastosDespues;
         document.getElementById('resumen-neto').value = `$ ${neto.toFixed(2)}`;
         document.getElementById('resumen-neto-bs').innerText = `Bs. ${(neto * tasaBcv).toFixed(2)}`;
     }
@@ -601,16 +630,9 @@
         const inp = document.getElementById('porcentaje_empresa');
         const aviso = document.getElementById('aviso-porcentaje-modificado');
         const valActual = parseFloat(inp.value.replace(',', '.')) || 0;
-        if (valActual !== porcentajeEstandar) {
-            aviso.style.display = 'block';
-        } else {
-            aviso.style.display = 'none';
-        }
+        aviso.style.display = (valActual !== porcentajeEstandar) ? 'block' : 'none';
     }
 
-    /**
-     * Libera los asientos reservados por el usuario al abandonar o cancelar la liquidación
-     */
     function liberarAsientosPendientes() {
         fetch('/taquilla/api/liberar-reservas-usuario/', {
             method: 'POST',
@@ -620,15 +642,9 @@
             },
             body: JSON.stringify({ accion: 'liberar_todos' })
         })
-        .then(res => res.json())
-        .then(data => {
-            if (data.ok) {
-                console.log("Asientos liberados correctamente en el servidor.");
-            }
-        })
         .catch(err => console.error("Error al liberar asientos:", err));
     }
-    
+
     function agregarFilaMenorListin(nombreValor = '', destinoValor = '') {
         const contenedor = document.getElementById('contenedor-menores-listin');
         if (!contenedor) return;
@@ -658,9 +674,7 @@
     document.addEventListener('DOMContentLoaded', function() {
         const btnVolver = document.querySelector('a[href*="taquilla_inicio"]');
         if (btnVolver) {
-            btnVolver.addEventListener('click', function() {
-                liberarAsientosPendientes();
-            });
+            btnVolver.addEventListener('click', liberarAsientosPendientes);
         }
 
         window.addEventListener('beforeunload', function() {

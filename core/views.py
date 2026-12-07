@@ -3865,6 +3865,86 @@ def _obtener_o_crear_porcentaje_empresa():
             return Decimal('20.00')
     except Exception:
         return Decimal('20.00')
+        
+def _calcular_montos_liquidacion_vfp(boletos_qs, oficina_liquidacion, *args, **kwargs):
+    param_100 = Decimal(str(obtener_parametro('100', default='0.00') or '0.00').replace(',', '.')).quantize(Decimal('0.01'))
+    param_189 = bool(obtener_parametro('189', default=False))
+    aplica_seguro_en_bruto = param_189 and (param_100 > Decimal('0.00'))
+
+    minimo_comision = Decimal(str(getattr(oficina_liquidacion, 'monto_minimo_comision_oficina_usd', 0) or '0.00')).quantize(Decimal('0.01'))
+    tipo_comision = str(getattr(oficina_liquidacion, 'tipo_comision_oficina', 'fijo') or 'fijo').strip().lower()
+    valor_comision = Decimal(str(getattr(oficina_liquidacion, 'valor_comision_oficina', 0) or '0.00')).quantize(Decimal('0.01'))
+
+    total_monto_seguro_usd = Decimal('0.00')
+    total_monto_base_liquidar = Decimal('0.00')
+    total_local_usd = Decimal('0.00')
+    total_externo_usd = Decimal('0.00')
+    seguro_local_usd = Decimal('0.00')
+    seguro_externo_usd = Decimal('0.00')
+    items = []
+
+    for b in boletos_qs:
+        tarifa_usd = Decimal(str(b.monto_tarifa_usd or '0.00')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        seguro_usd = Decimal(str(b.monto_seguro_usd or '0.00')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+        # 1. Base inicial según parámetro 100 y 189
+        if param_100 > Decimal('0.00'):
+            monto_base_liquidar = tarifa_usd + (seguro_usd if param_189 else Decimal('0.00'))
+        else:
+            monto_base_liquidar = tarifa_usd
+
+        # 2. Comisión de oficina si tarifa > monto_minimo_comision_oficina_usd
+        comision_oficina = Decimal('0.00')
+        if tarifa_usd > minimo_comision and valor_comision > Decimal('0.00'):
+            if tipo_comision == 'fijo':
+                comision_oficina = valor_comision
+            else:
+                comision_oficina = ((tarifa_usd * valor_comision) / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            monto_base_liquidar = max(Decimal('0.00'), monto_base_liquidar - comision_oficina)
+
+        monto_base_liquidar = monto_base_liquidar.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+        total_monto_base_liquidar += monto_base_liquidar
+        total_monto_seguro_usd += seguro_usd
+
+        oficina_tx = b.transaccion.oficina_venta if b.transaccion else None
+        es_propio = (oficina_tx == oficina_liquidacion)
+        if es_propio:
+            total_local_usd += monto_base_liquidar
+            seguro_local_usd += seguro_usd
+        else:
+            total_externo_usd += monto_base_liquidar
+            seguro_externo_usd += seguro_usd
+
+        items.append({
+            'boleto': b,
+            'es_propio': es_propio,
+            'oficina_nombre': oficina_tx.nombre if oficina_tx else 'Venta Web',
+            'tarifa_usd': tarifa_usd,
+            'seguro_usd': seguro_usd,
+            'comision_oficina': comision_oficina,
+            'monto_base_liquidar': monto_base_liquidar,
+        })
+
+    total_monto_base_liquidar = total_monto_base_liquidar.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    total_monto_seguro_usd = total_monto_seguro_usd.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    menos_seguro_usd = total_monto_seguro_usd if aplica_seguro_en_bruto else Decimal('0.00')
+    total_neto1_usd = (total_monto_base_liquidar - menos_seguro_usd).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    return {
+        'param_100': param_100,
+        'param_189': param_189,
+        'aplica_seguro_en_bruto': aplica_seguro_en_bruto,
+        'items': items,
+        'total_bruto_usd': total_monto_base_liquidar,
+        'total_monto_seguro_usd': total_monto_seguro_usd,
+        'menos_seguro_usd': menos_seguro_usd,
+        'total_neto1_usd': total_neto1_usd,
+        'total_local_usd': total_local_usd.quantize(Decimal('0.01')),
+        'total_externo_usd': total_externo_usd.quantize(Decimal('0.01')),
+        'seguro_local_usd': seguro_local_usd.quantize(Decimal('0.01')),
+        'seguro_externo_usd': seguro_externo_usd.quantize(Decimal('0.01')),
+    }
 
 @login_required
 def taquilla_liquidar(request):
@@ -3935,38 +4015,13 @@ def taquilla_liquidar(request):
                     messages.warning(request, "No hay boletos abordados (escaneados) para liquidar en este viaje.")
                     return redirect(f"{reverse('core:taquilla_liquidar')}?viaje_id={viaje_id}&origen={origen_id}&destino={destino_id}")
 
-                # ⭐ LEER PARÁMETRO 189 (SUMAR SEGURO EN LIQUIDACIÓN)
-                incluir_seguro_en_liquidacion = bool(obtener_parametro('189', default=False))
+                calc = _calcular_montos_liquidacion_vfp(todos_los_boletos, empleado.oficina)
 
-                total_bruto_usd = Decimal('0.00')
-                total_comision_oficina = Decimal('0.00')
-                total_seguro_liquidacion = Decimal('0.00')
-
-                for b in todos_los_boletos:
-                    comision_boleto = obtener_comision_oficina_para_liquidacion(b, viaje, empleado.oficina)
-                    total_comision_oficina += comision_boleto
-
-                    # b.monto_tarifa_usd ya refleja el valor del pasaje con descuentos y sin el vale pie del pistero
-                    tarifa_boleto = Decimal(str(b.monto_tarifa_usd or 0))
-                    seguro_boleto = Decimal(str(b.monto_seguro_usd or 0)) if incluir_seguro_en_liquidacion else Decimal('0.00')
-
-                    if incluir_seguro_en_liquidacion:
-                        total_seguro_liquidacion += seguro_boleto
-
-                    # Monto bruto = (tarifa_neta + seguro_si_aplica) - comisión_oficina
-                    aporte_boleto = max(
-                        Decimal('0.00'),
-                        (tarifa_boleto + seguro_boleto) - comision_boleto
-                    )
-                    total_bruto_usd += aporte_boleto
-
-                total_bruto_usd = total_bruto_usd.quantize(Decimal('0.01'))
+                total_bruto_usd = calc['total_bruto_usd']
                 total_bruto_bs = (total_bruto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
-                total_comision_oficina = total_comision_oficina.quantize(Decimal('0.01'))
-                total_seguro_liquidacion = total_seguro_liquidacion.quantize(Decimal('0.01'))
-
-                # ⭐ SUBTOTAL SIN SEGURO (Base para el % Empresa y Gastos)
-                subtotal_sin_seguro = (total_bruto_usd - total_seguro_liquidacion).quantize(Decimal('0.01'))
+                total_comision_oficina = Decimal('0.00')  # ya no se usa aparte, pero lo dejamos por compatibilidad
+                total_seguro_liquidacion = calc['menos_seguro_usd']
+                subtotal_sin_seguro = calc['total_neto1_usd']
 
                 # El % de la empresa se calcula sobre el subtotal sin seguro
                 monto_empresa_usd = (subtotal_sin_seguro * (porcentaje_empresa / Decimal('100'))).quantize(Decimal('0.01'))
@@ -3986,7 +4041,7 @@ def taquilla_liquidar(request):
                         total_gastos_antes += val_m
                         lista_gastos_antes.append((concepto_limpio, val_m))
 
-                # ⭐ CALCULAR GASTOS DESPUÉS (incluyendo flag de ingresos del socio para la 3.ª nota)
+                # ⭐ CALCULAR GASTOS DESPUÉS
                 gastos_despues_montos = request.POST.getlist('gasto_despues_monto[]')
                 gastos_despues_conceptos = request.POST.getlist('gasto_despues_concepto[]')
                 gastos_despues_socios = request.POST.getlist('gasto_despues_socio[]')
@@ -4003,7 +4058,7 @@ def taquilla_liquidar(request):
                         total_gastos_despues += val_m
                         lista_gastos_despues.append((concepto_limpio, val_m, es_socio))
 
-                # ⭐ NETO A PAGAR (Calculado sobre subtotal sin seguro y usando gastos ya definidos)
+                # ⭐ NETO A PAGAR
                 neto_usd = (subtotal_sin_seguro - total_gastos_antes - monto_empresa_usd - total_gastos_despues).quantize(Decimal('0.01'))
                 neto_bs = (neto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
 
@@ -4153,6 +4208,8 @@ def taquilla_liquidar(request):
         'gastos_despues': _gastos_ordenados_por_uso('despues'),
         'menores_listin': menores_listin,
         'incluir_seguro_en_liquidacion': bool(obtener_parametro('189', default=False)),
+        'param_100': Decimal(str(obtener_parametro('100', default='0.00') or '0.00').replace(',', '.')),
+        'param_189': bool(obtener_parametro('189', default=False)),
     })
 
 def _gastos_ordenados_por_uso(tipo):
@@ -4177,21 +4234,23 @@ def api_datos_liquidacion(request):
 
     try:
         empleado = request.user.usuarioempresa
-        viaje = Viaje.objects.select_related('bus', 'bus__empresa').get(id=viaje_id)
+        viaje = Viaje.objects.select_related('bus', 'bus__empresa', 'ruta').get(id=viaje_id)
 
-        # ⭐ Buscar si ya existe una liquidación activa para este viaje
         liq_activa = Liquidacion.objects.filter(viaje=viaje, estado='activa').prefetch_related('gastos').first()
 
         numero_bus = liq_activa.bus.numero_bus if liq_activa and liq_activa.bus else (viaje.bus.numero_bus or '')
-        
+
         dueno_obj = liq_activa.dueno if liq_activa and liq_activa.dueno else viaje.bus.empresa
         dueno_codigo = dueno_obj.codigo if dueno_obj else ''
         dueno_nombre = dueno_obj.nombre if dueno_obj else 'Sin dueño'
         dueno = f"{dueno_codigo} - {dueno_nombre}" if dueno_codigo else dueno_nombre
 
-        conductores = liq_activa.conductores_nombres if liq_activa else (', '.join([c for c in [viaje.bus.conductor, viaje.bus.asistente] if c]) or 'No especificado')
+        conductores = (
+            liq_activa.conductores_nombres
+            if liq_activa
+            else (', '.join([c for c in [viaje.bus.conductor, viaje.bus.asistente] if c]) or 'No especificado')
+        )
 
-        # ⭐ Incluir tanto los 'usado' (nuevos) como los ya 'liquidado' (anteriores)
         boletos_usados = _filtrar_boletos_parametro_206(
             Boleto.objects.filter(
                 viaje=viaje,
@@ -4200,37 +4259,26 @@ def api_datos_liquidacion(request):
             viaje
         )
 
-        # Los 'vendido' no abordaron
         boletos_no_abordaron = Boleto.objects.filter(
             viaje=viaje,
             estado='vendido'
         ).select_related('asiento').order_by('asiento__numero')
 
-        boletos_data = []
-        seguro_local_usd = Decimal('0.00')
-        seguro_externo_usd = Decimal('0.00')
+        calc = _calcular_montos_liquidacion_vfp(boletos_usados, empleado.oficina)
 
-        for b in boletos_usados:
-            oficina_tx = b.transaccion.oficina_venta if b.transaccion else None
-            es_propio = (oficina_tx == empleado.oficina)
-            oficina_nombre = oficina_tx.nombre if oficina_tx else 'Venta Web'
-
-            if es_propio:
-                seguro_local_usd += b.monto_seguro_usd
-            else:
-                seguro_externo_usd += b.monto_seguro_usd
-
-            boletos_data.append({
-                'id': b.id,
-                'numero_boleto': b.numero_boleto or b.codigo_qr[:8],
-                'asiento': b.asiento.numero,
-                'nombre': b.pasajero_nombre,
-                'cedula': b.pasajero_cedula,
-                'monto_tarifa_usd': float(b.monto_tarifa_usd),
-                'monto_seguro_usd': float(b.monto_seguro_usd),
-                'es_propio': es_propio,
-                'oficina_venta': oficina_nombre,
-            })
+        boletos_data = [{
+            'id': item['boleto'].id,
+            'numero_boleto': item['boleto'].numero_boleto or item['boleto'].codigo_qr[:8],
+            'asiento': item['boleto'].asiento.numero,
+            'nombre': item['boleto'].pasajero_nombre,
+            'cedula': item['boleto'].pasajero_cedula,
+            'monto_tarifa_usd': float(item['tarifa_usd']),
+            'monto_seguro_usd': float(item['seguro_usd']),
+            'comision_oficina': float(item['comision_oficina']),
+            'monto_base_liquidar': float(item['monto_base_liquidar']),
+            'es_propio': item['es_propio'],
+            'oficina_venta': item['oficina_nombre'],
+        } for item in calc['items']]
 
         no_abordaron_data = [{
             'asiento': b.asiento.numero,
@@ -4239,7 +4287,6 @@ def api_datos_liquidacion(request):
             'cedula': b.pasajero_cedula,
         } for b in boletos_no_abordaron]
 
-        # ⭐ Cargar gastos y datos guardados si ya existía liquidación
         gastos_antes_data = []
         gastos_despues_data = []
         porcentaje_empresa = float(liq_activa.porcentaje_empresa) if liq_activa else None
@@ -4260,6 +4307,12 @@ def api_datos_liquidacion(request):
                         'pertenece_ingresos_socio': bool(g.pertenece_ingresos_socio),
                     })
 
+        tasa_actual = (
+            float(liq_activa.tasa_bcv)
+            if (liq_activa and liq_activa.tasa_bcv)
+            else float(Decimal(str(obtener_parametro('107', default=0) or 0)))
+        )
+
         return JsonResponse({
             'ok': True,
             'bus_id': (liq_activa.bus.id if liq_activa and liq_activa.bus else viaje.bus.id),
@@ -4274,11 +4327,16 @@ def api_datos_liquidacion(request):
             'gastos_despues': gastos_despues_data,
             'boletos': boletos_data,
             'no_abordaron': no_abordaron_data,
-            'seguro_local_usd': float(seguro_local_usd),
-            'seguro_externo_usd': float(seguro_externo_usd),
-            'tasa_bcv': float(liq_activa.tasa_bcv) if (liq_activa and liq_activa.tasa_bcv) else float(obtener_parametro('107', default=0)),
-            'incluir_seguro': bool(obtener_parametro('189', default=False)),
-            'total_seguro': float(seguro_local_usd + seguro_externo_usd),
+            'seguro_local_usd': float(calc['seguro_local_usd']),
+            'seguro_externo_usd': float(calc['seguro_externo_usd']),
+            'tasa_bcv': tasa_actual,
+            'param_100': float(calc['param_100']),
+            'param_189': calc['param_189'],
+            'aplica_seguro_en_bruto': calc['aplica_seguro_en_bruto'],
+            'total_bruto_usd': float(calc['total_bruto_usd']),
+            'total_monto_seguro_usd': float(calc['total_monto_seguro_usd']),
+            'menos_seguro_usd': float(calc['menos_seguro_usd']),
+            'total_neto1_usd': float(calc['total_neto1_usd']),
         })
     except Exception as e:
         return JsonResponse({'ok': False, 'error': str(e)}, status=500)
@@ -4347,66 +4405,36 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
     if tasa_liquidacion <= 0:
         tasa_liquidacion = Decimal(str(obtener_parametro('107', default=0) or 0))
 
-    es_merida = es_expresos_merida(liquidacion.viaje)
+    calc = _calcular_montos_liquidacion_vfp(boletos, liquidacion.oficina_liquidacion)
 
-    total_bruto_neto_usd = Decimal('0.00')
-    total_local_usd = Decimal('0.00')
-    total_externo_usd = Decimal('0.00')
-    seguro_local_usd = Decimal('0.00')
-    seguro_externo_usd = Decimal('0.00')
-    boletos_detalle = []
+    boletos_detalle = [{
+        'asiento': item['boleto'].asiento.numero,
+        'numero_boleto': item['boleto'].numero_boleto or '—',
+        'pasajero': item['boleto'].pasajero_nombre,
+        'cedula': item['boleto'].pasajero_cedula,
+        'oficina': item['oficina_nombre'],
+        'es_propio': item['es_propio'],
+        'tarifa_usd': item['monto_base_liquidar'],
+        'seguro_usd': item['seguro_usd'],
+    } for item in calc['items']]
 
-    for b in boletos:
-        tarifa_orig = Decimal(str(b.monto_tarifa_usd or '0.00')).quantize(
-            Decimal('0.01'), rounding=ROUND_HALF_UP
-        )
-        seguro_orig = Decimal(str(b.monto_seguro_usd or '0.00')).quantize(
-            Decimal('0.01'), rounding=ROUND_HALF_UP
-        )
-
-        if es_merida:
-            comision_ofic = obtener_comision_oficina_para_liquidacion(
-                b, liquidacion.viaje, oficina_fallback=liquidacion.oficina_liquidacion
-            )
-            aporte_tarifa_usd = max(Decimal('0.00'), tarifa_orig - comision_ofic).quantize(
-                Decimal('0.01'), rounding=ROUND_HALF_UP
-            )
-        else:
-            aporte_tarifa_usd = tarifa_orig
-
-        oficina_tx = b.transaccion.oficina_venta if b.transaccion else None
-        es_propio = (oficina_tx == liquidacion.oficina_liquidacion)
-        total_bruto_neto_usd += aporte_tarifa_usd
-
-        if es_propio:
-            total_local_usd += aporte_tarifa_usd
-            seguro_local_usd += seguro_orig
-        else:
-            total_externo_usd += aporte_tarifa_usd
-            seguro_externo_usd += seguro_orig
-            
-        # ⭐ Calcular comisión histórica del boleto (solo para Mérida/Aerovías)
-        comision_b = obtener_comision_oficina_para_liquidacion(b, liquidacion.viaje, liquidacion.oficina_liquidacion)
-        
-        # ⭐ Monto neto que se mostrará en la tirilla (tarifa - comisión)
-        tarifa_para_mostrar = b.monto_tarifa_usd - comision_b
-        
-        boletos_detalle.append({
-            'asiento': b.asiento.numero,
-            'numero_boleto': b.numero_boleto or '—',
-            'pasajero': b.pasajero_nombre,
-            'cedula': b.pasajero_cedula,
-            'oficina': oficina_tx.nombre if oficina_tx else 'Venta Web',
-            'es_propio': es_propio,
-            'tarifa_usd': tarifa_para_mostrar,  # ⭐ AHORA ES EL MONTO NETO
-            'seguro_usd': b.monto_seguro_usd,
-        })
-
-    total_bruto_neto_usd = total_bruto_neto_usd.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    total_bruto_usd = calc['total_bruto_usd']
+    total_bruto_bs = (
+        (total_bruto_usd * tasa_liquidacion).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if tasa_liquidacion > 0 else Decimal('0.00')
+    )
+    menos_seguro_usd = calc['menos_seguro_usd']
+    total_bruto_neto_usd = calc['total_neto1_usd']
     total_bruto_neto_bs = (
         (total_bruto_neto_usd * tasa_liquidacion).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         if tasa_liquidacion > 0 else Decimal('0.00')
     )
+
+    total_local_usd = calc['total_local_usd']
+    total_externo_usd = calc['total_externo_usd']
+    seguro_local_usd = calc['seguro_local_usd']
+    seguro_externo_usd = calc['seguro_externo_usd']
+
     pct_empresa = Decimal(str(liquidacion.porcentaje_empresa or '0.00'))
     monto_empresa_neto_usd = (
         total_bruto_neto_usd * (pct_empresa / Decimal('100'))
@@ -4462,6 +4490,10 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'liquidacion': liquidacion,
         'gastos': gastos,
         'boletos_detalle': boletos_detalle,
+        'aplica_seguro_en_bruto': calc['aplica_seguro_en_bruto'],
+        'total_bruto_usd': total_bruto_usd,
+        'total_bruto_bs': total_bruto_bs,
+        'menos_seguro_usd': menos_seguro_usd,
         'total_bruto_neto_usd': total_bruto_neto_usd,
         'total_bruto_neto_bs': total_bruto_neto_bs,
         'monto_empresa_neto_usd': monto_empresa_neto_usd,
@@ -4485,9 +4517,10 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'nota_seguro_pct_num': numeros_notas.get('seguro_pct'),
         'nota_despues_num': numeros_notas.get('despues'),
         'nota_socio_num': numeros_notas.get('socio'),
-        'incluir_seguro_en_liquidacion': bool(obtener_parametro('189', default=False)),
-        'total_seguro_liquidacion': liquidacion.total_seguro_liquidacion_usd if hasattr(liquidacion, 'total_seguro_liquidacion_usd') else Decimal('0.00'),
+        'incluir_seguro_en_liquidacion': calc['param_189'],
+        'total_seguro_liquidacion': calc['total_monto_seguro_usd'],
     })
+
     
         
 from django.db import transaction

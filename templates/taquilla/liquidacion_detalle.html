@@ -10,7 +10,6 @@
         display: none;
     }
 
-    /* Estilos compactos en pantalla para carta */
     .vista-carta .tabla-boletos-compacta th,
     .vista-carta .tabla-boletos-compacta td {
         padding: 0.22rem 0.45rem;
@@ -43,7 +42,6 @@
             z-index: 9999;
         }
 
-        /* MODO LISTÍN */
         body.modo-listin .container,
         body.modo-listin .ticket-80mm,
         body.modo-listin .marca-agua,
@@ -56,7 +54,6 @@
             padding: 6px 10px;
         }
 
-        /* MODO CARTA (por defecto) */
         body:not(.modo-80mm):not(.modo-listin) .ticket-80mm,
         body:not(.modo-80mm):not(.modo-listin) .bloque-listin {
             display: none !important;
@@ -86,7 +83,6 @@
             break-after: always;
         }
 
-        /* ⭐ MODO 80MM: Tirilla térmica */
         body.modo-80mm > *:not(.ticket-80mm):not(script):not(style) {
             display: none !important;
         }
@@ -167,7 +163,6 @@
             font-weight: bold;
         }
 
-        /* Corte de impresora antes de cada nota de débito y al final de la última */
         body.modo-80mm .ticket-80mm .nota-80mm {
             page-break-before: always !important;
             break-before: page !important;
@@ -280,20 +275,36 @@
 
             <hr class="my-2">
 
-            <div class="row mb-2">
-                <div class="col-md-3 text-center">
-                    <p class="text-muted mb-0 small">Total Bruto Tarifa (USD)</p>
-                    <h4 class="fw-bold text-primary mb-0">${{ total_bruto_neto_usd|floatformat:2 }}</h4>
+            <!-- Resumen VFP: Total Bruto, Menos Seguro (si aplica) y Total Neto -->
+            <div class="row mb-2 g-2">
+                <div class="col-md-4 text-center">
+                    <p class="text-muted mb-0 small">Total Bruto (USD)</p>
+                    <h4 class="fw-bold text-primary mb-0">${{ total_bruto_usd|floatformat:2 }}</h4>
+                    <small class="text-muted">Bs. {{ total_bruto_bs|floatformat:2 }}</small>
                 </div>
-                <div class="col-md-3 text-center">
-                    <p class="text-muted mb-0 small">Total Bruto (Bs.)</p>
-                    <h4 class="fw-bold mb-0">Bs. {{ total_bruto_neto_bs|floatformat:2 }}</h4>
+                {% if aplica_seguro_en_bruto %}
+                <div class="col-md-4 text-center">
+                    <p class="text-danger mb-0 small">Menos Seguro (USD)</p>
+                    <h4 class="fw-bold text-danger mb-0">-${{ menos_seguro_usd|floatformat:2 }}</h4>
+                    <small class="text-muted">Bs. {{ menos_seguro_usd|a_bs:tasa_liquidacion|fmt_bs }}</small>
                 </div>
-                <div class="col-md-3 text-center">
+                {% endif %}
+                <div class="col-md-4 text-center">
+                    <p class="text-muted mb-0 small">Total Neto (Base % Empresa)</p>
+                    <h4 class="fw-bold mb-0">${{ total_bruto_neto_usd|floatformat:2 }}</h4>
+                    <small class="text-muted">Bs. {{ total_bruto_neto_bs|floatformat:2 }}</small>
+                </div>
+            </div>
+
+            <hr class="my-2">
+
+            <div class="row mb-2 g-2">
+                <div class="col-md-6 text-center">
                     <p class="text-muted mb-0 small">% Empresa ({{ liquidacion.porcentaje_empresa }}%)</p>
                     <h4 class="fw-bold mb-0">${{ monto_empresa_neto_usd|floatformat:2 }}</h4>
+                    <small class="text-muted">Bs. {{ monto_empresa_neto_usd|a_bs:tasa_liquidacion|fmt_bs }}</small>
                 </div>
-                <div class="col-md-3 text-center">
+                <div class="col-md-6 text-center">
                     <p class="text-muted mb-0 small">Neto a Pagar Dueño</p>
                     <h4 class="fw-bold text-success mb-0">${{ neto_a_pagar_neto_usd|floatformat:2 }}</h4>
                     <small class="text-muted">Bs. {{ neto_a_pagar_neto_bs|floatformat:2 }}</small>
@@ -304,7 +315,7 @@
                 <div class="col-md-6">
                     <div class="border rounded p-2 bg-light">
                         <div class="d-flex justify-content-between">
-                            <span>Recaudado Tarifa Oficina Local:</span>
+                            <span>Recaudado Oficina Local:</span>
                             <strong>${{ total_local_usd|floatformat:2 }}</strong>
                         </div>
                         <div class="d-flex justify-content-between text-primary mt-1">
@@ -316,7 +327,7 @@
                 <div class="col-md-6">
                     <div class="border rounded p-2 bg-light">
                         <div class="d-flex justify-content-between">
-                            <span>Recaudado Tarifa Otras Oficinas / Web (*):</span>
+                            <span>Recaudado Otras Oficinas / Web (*):</span>
                             <strong>${{ total_externo_usd|floatformat:2 }}</strong>
                         </div>
                         <div class="d-flex justify-content-between text-info mt-1">
@@ -395,7 +406,7 @@
                             <th style="width: 33%;">Pasajero</th>
                             <th style="width: 14%;">Cédula</th>
                             <th style="width: 20%;">Oficina Venta</th>
-                            <th style="width: 12%;" class="text-end">Monto USD</th>
+                            <th style="width: 12%;" class="text-end">Monto Base USD</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -406,14 +417,7 @@
                             <td>{{ b.pasajero }}</td>
                             <td>{{ b.cedula }}</td>
                             <td>{% if b.es_propio %}{{ b.oficina }}{% else %}<strong>* {{ b.oficina }}</strong>{% endif %}</td>
-                            <td class="text-end font-monospace">
-                                {% if incluir_seguro_en_liquidacion %}
-                                    ${{ b.tarifa_usd|add:b.seguro_usd|floatformat:2 }}
-
-                                {% else %}
-                                    ${{ b.tarifa_usd|floatformat:2 }}
-                                {% endif %}
-                            </td>
+                            <td class="text-end font-monospace">${{ b.tarifa_usd|floatformat:2 }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -619,28 +623,6 @@
     <div class="sep-doble"></div>
     {% endif %}
 
-    <!-- ⭐ Sub Total y Seguro (si aplica) -->
-    {% if incluir_seguro_en_liquidacion %}
-    <div class="sep"></div>
-    <div class="fila-kv">
-        <span>PUESTOS:</span>
-        <strong>{{ boletos_detalle|length }}</strong>
-    </div>
-    <div class="fila-kv">
-        <span>SUB TOTAL:</span>
-        <strong>${{ total_bruto_con_seguro_usd|default:total_bruto_neto_usd|floatformat:2 }}</strong>
-    </div>
-    <div class="fila-kv">
-        <span>SEGURO:</span>
-        <strong>${{ total_seguro_liquidacion|floatformat:2 }}</strong>
-    </div>
-    <div class="fila-kv">
-        <span>SUB TOTAL (SIN SEGURO):</span>
-        <strong>${{ total_bruto_neto_usd|floatformat:2 }}</strong>
-    </div>
-    <div class="sep"></div>
-    {% endif %}
-
     <div class="fila-kv">
         <span>TOTAL BOLETOS:</span>
         <span>{{ boletos_detalle|length }}</span>
@@ -653,6 +635,16 @@
     {% endif %}
     <div class="fila-kv">
         <span>TOTAL BRUTO:</span>
+        <span>${{ total_bruto_usd|floatformat:2 }} / Bs.{{ total_bruto_bs|fmt_bs }}</span>
+    </div>
+    {% if aplica_seguro_en_bruto %}
+    <div class="fila-kv">
+        <span>MENOS SEGURO:</span>
+        <span>-${{ menos_seguro_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / -{{ menos_seguro_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+    </div>
+    {% endif %}
+    <div class="fila-kv">
+        <span>TOTAL NETO:</span>
         <span>${{ total_bruto_neto_usd|floatformat:2 }} / Bs.{{ total_bruto_neto_bs|fmt_bs }}</span>
     </div>
     <div class="fila-kv">
@@ -739,7 +731,7 @@
         {% if monto_empresa_neto_usd > 0 %}
         <div class="fila-kv">
             <span>% EMPRESA ({{ liquidacion.porcentaje_empresa }}%):</span>
-            <span>${{ monto_empresa_neto_neto_usd|default:monto_empresa_neto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ monto_empresa_neto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+            <span>${{ monto_empresa_neto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ monto_empresa_neto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
         </div>
         {% endif %}
         <div class="sep"></div>
@@ -749,7 +741,6 @@
     </div>
     {% endif %}
 
-    <!-- 2da Nota de Débito: Gastos después del porcentaje -->
     {% if gastos_despues_normales %}
     <div class="nota-80mm">
         <div style="text-align: center; font-weight: bold;">
@@ -777,7 +768,6 @@
     </div>
     {% endif %}
 
-    <!-- 3era Nota de Débito: Punto de venta / Transferencia al socio (post-%) -->
     {% if gastos_ingresos_socio %}
     <div class="nota-80mm">
         <div style="text-align: center; font-weight: bold;">
@@ -814,7 +804,6 @@
     {% endif %}
 </div>
 {% endblock %}
-
 
 <!-- Modal de Anulación -->
 {% if liquidacion.estado == 'activa' %}
