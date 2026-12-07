@@ -322,33 +322,59 @@
 
             <!-- MONTOS Y PISTEROS -->
             <table style="width: 100%; margin-top: 5px; border-collapse: collapse;">
-                {% if transaccion.pistero and formato_impresion == 1 %}
-                <tr>
-                    <td colspan="2" class="text-center" style="background: #fff3cd; padding: 2px; border: 1px dashed #000;">
-                        <span style="font-size: 0.95rem; font-weight: bold;">P{{ transaccion.comision_pistero_usd|floatformat:0 }}</span>
-                    </td>
-                </tr>
-                {% elif transaccion.pistero and formato_impresion == 2 %}
+                <!-- 1. Valor (Tarifa original - Comisión Pistero en normal; tarifa preferencial en 3ra edad/discapacitado) -->
                 <tr>
                     <td class="text-small">Valor:</td>
-                    <td class="text-end text-small fw-bold">${{ boleto.monto_tarifa_usd|floatformat:2 }}</td>
+                    <td class="text-end text-small fw-bold">
+                        ${{ boleto.tarifa_original_usd|floatformat:2 }}
+                    </td>
                 </tr>
+
+                <!-- 2. Descuento (solo manual) y Subtotal tras descuento -->
+                {% if boleto.monto_descuento_usd > 0 %}
                 <tr>
-                    <td class="text-small">Vale pie (Pistero):</td>
-                    <td class="text-end text-small fw-bold">${{ transaccion.comision_pistero_usd|floatformat:2 }}</td>
+                    <td class="text-small">Descuento:</td>
+                    <td class="text-end text-small fw-bold">
+                        -${{ boleto.monto_descuento_usd|floatformat:2 }}
+                    </td>
+                </tr>
+                <tr style="border-top: 1px dashed #000;">
+                    <td class="text-small">Subtotal tras desc.:</td>
+                    <td class="text-end text-small fw-bold">
+                        ${{ boleto.monto_tarifa_usd|floatformat:2 }}
+                    </td>
                 </tr>
                 {% endif %}
 
+                <!-- 3. Seguro (solo si > 0) -->
+                {% if boleto.monto_seguro_usd > 0 %}
                 <tr>
-                    <td class="text-small">Seguro Pasajero:</td>
-                    <td class="text-end text-small fw-bold">${{ boleto.monto_seguro_usd|floatformat:2 }}</td>
+                    <td class="text-small">Seguro:</td>
+                    <td class="text-end text-small fw-bold">
+                        ${{ boleto.monto_seguro_usd|floatformat:2 }}
+                    </td>
                 </tr>
-                <tr style="border-top: 1.5px solid #000;">
-                    <td class="fw-bold" style="padding-top: 2px; font-size: 10.5px;">TOTAL A PAGAR:</td>
-                    <td class="text-end fw-bold" style="padding-top: 2px; font-size: 11.5px;">${{ boleto.monto_total_usd|floatformat:2 }}</td>
+                {% endif %}
+
+                <!-- 4. Vale pie (solo si > 0) -->
+                {% if boleto.comision_pistero_usd > 0 %}
+                <tr>
+                    <td class="text-small">Vale pie (Pistero):</td>
+                    <td class="text-end text-small fw-bold">
+                        ${{ boleto.comision_pistero_usd|floatformat:2 }}
+                    </td>
+                </tr>
+                {% endif %}
+
+                <!-- 5. Total a pagar -->
+                <tr style="border-top: 2px solid #000;">
+                    <td class="fw-bold" style="padding-top: 5px; font-size: 11px;">TOTAL A PAGAR:</td>
+                    <td class="text-end fw-bold" style="padding-top: 5px; font-size: 12px;">
+                        ${{ boleto.monto_total_usd|floatformat:2 }}
+                    </td>
                 </tr>
                 <tr>
-                    <td colspan="2" class="text-end text-small fw-bold">Bs. {{ boleto.monto_total_bs|floatformat:2 }}</td>
+                    <td colspan="2" class="text-end text-small">Bs. {{ boleto.monto_total_bs|floatformat:2 }}</td>
                 </tr>
             </table>
 

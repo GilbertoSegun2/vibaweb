@@ -318,6 +318,22 @@
     function actualizarTotal() {
         const selects = document.querySelectorAll('.tipo-pasajero');
         let totalUSD = 0;
+        let todosPreferenciales = true;
+
+        // ⭐ HABILITAR/DESHABILITAR PISTERO
+        const pisteroSelect = document.getElementById('pistero_id');
+        if (pisteroSelect) {
+            // Revisar si TODOS son tercera edad o discapacitados
+            document.querySelectorAll('.tipo-pasajero').forEach(sel => {
+                if (sel.value !== 'tercera_edad' && sel.value !== 'discapacitado') {
+                    todosPreferenciales = false;
+                }
+            });
+            pisteroSelect.disabled = todosPreferenciales;
+            if (todosPreferenciales) {
+                pisteroSelect.value = ''; // Limpiar selección
+            }
+        }
 
         selects.forEach(select => {
             const asientoId = select.getAttribute('data-asiento-id');
@@ -333,7 +349,7 @@
                 seguroUnitario = COBRAR_SEGURO_CORTESIA ? SEGURO : 0;
             }
 
-            // Leer descuento manual individual de este asiento
+            // Leer descuento manual individual
             const monedaSelect = document.getElementById(`moneda_descuento_${asientoId}`);
             const inputDesc = document.getElementById(`descuento_valor_${asientoId}`);
             const infoDesc = document.getElementById(`info_desc_${asientoId}`);
@@ -360,7 +376,7 @@
                 infoDesc.style.display = 'block';
 
                 if (descManualUSD > maxDescPermitidoUSD + 0.001) {
-                    infoDesc.innerText = `⚠️ Supera el máximo (${MAX_DESCUENTO_MANUAL}% = $${maxDescPermitidoUSD.toFixed(2)} / Bs. ${(maxDescPermitidoUSD * TASA_BCV).toFixed(2)}). Se ajustará al máximo.`;
+                    infoDesc.innerText = `⚠️ Supera el máximo (${MAX_DESCUENTO_MANUAL}% = $${maxDescPermitidoUSD.toFixed(2)}). Se ajustará al máximo.`;
                     descManualUSD = maxDescPermitidoUSD;
                 } else {
                     const descBs = descManualUSD * TASA_BCV;
@@ -369,7 +385,6 @@
             } else {
                 boxMotivo.style.display = 'none';
                 infoDesc.style.display = 'none';
-                infoDesc.innerText = '';
             }
 
             const precioFinalAsiento = Math.max(0, precioUnitario - descManualUSD);

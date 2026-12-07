@@ -408,7 +408,8 @@
                             <td>{% if b.es_propio %}{{ b.oficina }}{% else %}<strong>* {{ b.oficina }}</strong>{% endif %}</td>
                             <td class="text-end font-monospace">
                                 {% if incluir_seguro_en_liquidacion %}
-                                    ${{ b.monto_tarifa_usd|add:b.monto_seguro_usd|floatformat:2 }}
+                                    ${{ b.tarifa_usd|add:b.seguro_usd|floatformat:2 }}
+
                                 {% else %}
                                     ${{ b.tarifa_usd|floatformat:2 }}
                                 {% endif %}

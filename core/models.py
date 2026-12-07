@@ -599,6 +599,19 @@ class Boleto(models.Model):
     monto_descuento_usd = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Monto descuento USD")
     monto_total_usd = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Monto total USD")
     
+    # ⭐ NUEVOS CAMPOS PARA EL DESGLOSE
+    tarifa_original_usd = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal('0.00'),
+        verbose_name="Tarifa original USD",
+        help_text="Precio base antes de descuentos o comisiones."
+    )
+    comision_pistero_usd = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal('0.00'),
+        verbose_name="Comisión del pistero (USD)",
+        help_text="Comisión del pistero para este boleto (solo informativo, no afecta el total)."
+    )
+    
+    
     # Tasa BCV al momento de la venta (histórico)
     tasa_bcv = models.DecimalField(max_digits=20, decimal_places=4, default=0, verbose_name="Tasa BCV")
     monto_total_bs = models.DecimalField(max_digits=20, decimal_places=2, default=0, verbose_name="Monto total Bs.")

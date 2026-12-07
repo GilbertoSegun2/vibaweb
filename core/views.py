@@ -1427,6 +1427,7 @@ def taquilla_mapa(request, viaje_id):
         'puede_vender': puede_vender,
     })
 
+@login_required
 def taquilla_cobrar(request, viaje_id):
     if not request.user.is_authenticated:
         return redirect('core:login')
@@ -1437,21 +1438,21 @@ def taquilla_cobrar(request, viaje_id):
         return redirect('core:inicio')
 
     viaje = get_object_or_404(Viaje, id=viaje_id)
-    
+
     destino_id = request.GET.get('destino') or request.POST.get('destino')
     origen_id = request.GET.get('origen') or request.POST.get('origen') or empleado.oficina.id
-    
+
     if not destino_id:
         messages.error(request, "No se seleccionó un destino.")
         return redirect('core:taquilla_inicio')
 
     parada_origen = viaje.ruta.paradas.filter(oficina_id=origen_id).first()
     parada_destino = viaje.ruta.paradas.filter(oficina_id=destino_id).first()
-    
+
     tarifa = Tarifa.objects.filter(origen_id=origen_id, destino_id=destino_id, activa=True).first()
     tasa_bcv = obtener_parametro('107', default=0)
     valor_seguro = obtener_parametro('100', default=0)
-    
+
     descuento_preferencial = obtener_parametro('174', default=50)
     cobrar_seguro_cortesia = obtener_parametro('175', default=True)
     max_descuento_manual = obtener_parametro('205', default=100)
@@ -1463,7 +1464,7 @@ def taquilla_cobrar(request, viaje_id):
 
     minutos_reserva = int(obtener_parametro('171', default=5))
     reserva_inicio_str = request.session.get('reserva_inicio')
-    
+
     if not reserva_inicio_str:
         reserva_inicio = timezone.now()
         request.session['reserva_inicio'] = reserva_inicio.isoformat()
@@ -1482,8 +1483,10 @@ def taquilla_cobrar(request, viaje_id):
             estado='disponible', reservado_por=None, reservado_hasta=None
         )
         request.session.pop('reserva_inicio', None)
-        # ⭐ PRIORIDAD 3: TONO BANCO EN TAQUILLA
-        messages.warning(request, "Tiempo de espera agotado. Los puestos seleccionados han sido liberados. Por favor, seleccione los asientos nuevamente.")
+        messages.warning(
+            request,
+            "Tiempo de espera agotado. Los puestos seleccionados han sido liberados. Por favor, seleccione los asientos nuevamente."
+        )
         return redirect('core:taquilla_inicio')
 
     expiracion_iso = expira_en.isoformat()
@@ -1492,7 +1495,9 @@ def taquilla_cobrar(request, viaje_id):
     liberar_reservas_vencidas(viaje=viaje, usuario=request.user)
 
     asientos_ids = request.GET.getlist('asientos[]')
-    asientos_seleccionados = list(Asiento.objects.filter(id__in=asientos_ids).values_list('numero', flat=True).order_by('numero'))
+    asientos_seleccionados = list(
+        Asiento.objects.filter(id__in=asientos_ids).values_list('numero', flat=True).order_by('numero')
+    )
     cantidad = len(asientos_ids)
 
     asientos_con_datos = []
@@ -1518,7 +1523,7 @@ def taquilla_cobrar(request, viaje_id):
         if not asientos_ids:
             messages.error(request, "No hay asientos seleccionados.")
             return redirect('core:taquilla_mapa', viaje_id=viaje.id)
- 
+
         boletos_creados = []
         total_venta_usd = Decimal('0.00')
         total_venta_bs = Decimal('0.00')
@@ -1526,6 +1531,14 @@ def taquilla_cobrar(request, viaje_id):
         tarifa_orig = Decimal(str(tarifa.monto_usd))
         seguro_orig = Decimal(str(valor_seguro))
         max_pct = Decimal(str(max_descuento_manual))
+
+        pistero_id = request.POST.get('pistero_id')
+        pistero = Pistero.objects.filter(id=pistero_id, oficina=empleado.oficina).first() if pistero_id else None
+
+        url_reintento = (
+            f"/taquilla/viaje/{viaje.id}/cobrar/?destino={destino_id}&origen={origen_id}&"
+            + "&".join([f"asientos[]={aid}" for aid in asientos_ids])
+        )
 
         for asiento_id in asientos_ids:
             cedula = request.POST.get(f'cedula_{asiento_id}')
@@ -1535,14 +1548,16 @@ def taquilla_cobrar(request, viaje_id):
 
             if not cedula or not nombre:
                 messages.error(request, f"Faltan datos para el asiento {asiento_id}.")
-                return redirect(f"/taquilla/viaje/{viaje.id}/cobrar/?destino={destino_id}&origen={origen_id}&" + "&".join([f"asientos[]={aid}" for aid in asientos_ids]))
+                return redirect(url_reintento)
 
             if tipo == 'cortesia':
                 precio_base_tipo = Decimal('0.00')
                 seguro_final = seguro_orig if cobrar_seguro_cortesia else Decimal('0.00')
                 desc_tipo_usd = tarifa_orig
             elif tipo in ['tercera_edad', 'discapacitado']:
-                precio_base_tipo = (tarifa_orig * (Decimal('1') - (Decimal(str(descuento_preferencial)) / Decimal('100')))).quantize(Decimal('0.01'))
+                precio_base_tipo = (
+                    tarifa_orig * (Decimal('1') - (Decimal(str(descuento_preferencial)) / Decimal('100')))
+                ).quantize(Decimal('0.01'))
                 seguro_final = seguro_orig
                 desc_tipo_usd = tarifa_orig - precio_base_tipo
             else:
@@ -1563,13 +1578,13 @@ def taquilla_cobrar(request, viaje_id):
                         if moneda_desc == 'bs':
                             if tasa_dec <= 0:
                                 messages.error(request, "No hay tasa BCV configurada para aplicar descuento en Bs.")
-                                return redirect(f"/taquilla/viaje/{viaje.id}/cobrar/?destino={destino_id}&origen={origen_id}&" + "&".join([f"asientos[]={aid}" for aid in asientos_ids]))
+                                return redirect(url_reintento)
                             desc_manual_usd = (val_dec / tasa_dec).quantize(Decimal('0.01'))
                         else:
                             desc_manual_usd = val_dec.quantize(Decimal('0.01'))
                 except Exception:
                     messages.error(request, "El monto del descuento manual no es válido.")
-                    return redirect(f"/taquilla/viaje/{viaje.id}/cobrar/?destino={destino_id}&origen={origen_id}&" + "&".join([f"asientos[]={aid}" for aid in asientos_ids]))
+                    return redirect(url_reintento)
 
             max_desc_permitido = (precio_base_tipo * (max_pct / Decimal('100'))).quantize(Decimal('0.01'))
             if desc_manual_usd > max_desc_permitido:
@@ -1578,13 +1593,37 @@ def taquilla_cobrar(request, viaje_id):
                     f"El descuento manual (${desc_manual_usd:.2f}) excede el máximo permitido "
                     f"({max_pct:.0f}% = ${max_desc_permitido:.2f})."
                 )
-                return redirect(f"/taquilla/viaje/{viaje.id}/cobrar/?destino={destino_id}&origen={origen_id}&" + "&".join([f"asientos[]={aid}" for aid in asientos_ids]))
+                return redirect(url_reintento)
 
-            precio_final = max(Decimal('0.00'), precio_base_tipo - desc_manual_usd)
+            # ⭐ PISTERO (VALE PIE): nunca aplica en preferenciales ni cortesía
+            if tipo in ['tercera_edad', 'discapacitado', 'cortesia']:
+                comision_pistero_boleto = Decimal('0.00')
+            else:
+                comision_pistero_boleto = Decimal(str(pistero.comision_usd)) if pistero else Decimal('0.00')
+
+            # ⭐ VALOR A MOSTRAR EN EL BOLETO
+            if tipo in ['tercera_edad', 'discapacitado']:
+                valor_a_mostrar = precio_base_tipo
+            elif tipo == 'cortesia':
+                valor_a_mostrar = Decimal('0.00')
+            else:
+                valor_a_mostrar = max(Decimal('0.00'), tarifa_orig - comision_pistero_boleto)
+
+            # ⭐ TARIFA NETA DEL PASAJE (base para liquidación, sin inflar con el vale pie del pistero)
+            monto_tarifa_neta = max(Decimal('0.00'), valor_a_mostrar - desc_manual_usd).quantize(Decimal('0.01'))
+
+            # ⭐ TOTAL COBRADO AL PASAJERO
+            total_unitario = max(
+                Decimal('0.00'),
+                valor_a_mostrar + seguro_final + comision_pistero_boleto - desc_manual_usd
+            ).quantize(Decimal('0.01'))
+
             descuento_total_usd = desc_tipo_usd + desc_manual_usd
-            pct_total = ((descuento_total_usd / tarifa_orig) * Decimal('100')).quantize(Decimal('0.01')) if tarifa_orig > 0 else Decimal('0.00')
+            pct_total = (
+                ((descuento_total_usd / tarifa_orig) * Decimal('100')).quantize(Decimal('0.01'))
+                if tarifa_orig > 0 else Decimal('0.00')
+            )
 
-            total_unitario = precio_final + seguro_final
             total_venta_usd += total_unitario
             total_venta_bs += (total_unitario * tasa_dec).quantize(Decimal('0.01')) if tasa_dec > 0 else Decimal('0.00')
 
@@ -1596,36 +1635,47 @@ def taquilla_cobrar(request, viaje_id):
                     obs_boleto += f" - {motivo_desc}"
 
             boletos_creados.append({
-                'asiento_id': asiento_id, 'cedula': cedula, 'nombre': nombre,
-                'telefono': telefono, 'tipo': tipo, 'precio': precio_final,
-                'seguro': seguro_final, 'total': total_unitario,
-                'descuento_total_usd': descuento_total_usd,
+                'asiento_id': asiento_id,
+                'cedula': cedula,
+                'nombre': nombre,
+                'telefono': telefono,
+                'tipo': tipo,
+                'precio': monto_tarifa_neta,
+                'seguro': seguro_final,
+                'total': total_unitario,
                 'porcentaje_descuento': min(Decimal('100.00'), pct_total),
                 'observacion': obs_boleto[:200],
+                'tarifa_original': tarifa_orig,
+                'valor_mostrar': valor_a_mostrar,
+                'descuento_total_usd': descuento_total_usd,
+                'descuento_manual_usd': desc_manual_usd,
+                'comision_pistero_usd': comision_pistero_boleto,
             })
 
         try:
             pagos_lista = json.loads(pagos_json)
         except json.JSONDecodeError:
             pagos_lista = []
-
+            
         if not pagos_lista:
             messages.error(request, "Debe registrar al menos un pago.")
-            return redirect(f"/taquilla/viaje/{viaje.id}/cobrar/?destino={destino_id}&origen={origen_id}&" + "&".join([f"asientos[]={aid}" for aid in asientos_ids]))
+            return redirect(url_reintento)
 
         total_pagado = sum(float(p['monto_usd']) for p in pagos_lista)
         if abs(total_pagado - float(total_venta_usd)) > 0.02:
-            messages.error(request, f"El total pagado (${total_pagado:.2f}) no coincide con el total a cobrar (${total_venta_usd:.2f}).")
-            return redirect(f"/taquilla/viaje/{viaje.id}/cobrar/?destino={destino_id}&origen={origen_id}&" + "&".join([f"asientos[]={aid}" for aid in asientos_ids]))
+            messages.error(
+                request,
+                f"El total pagado (${total_pagado:.2f}) no coincide con el total a cobrar (${total_venta_usd:.2f})."
+            )
+            return redirect(url_reintento)
 
-        pistero_id = request.POST.get('pistero_id')
-        pistero = Pistero.objects.filter(id=pistero_id, oficina=empleado.oficina).first() if pistero_id else None
-        comision_pistero = (pistero.comision_usd * len(boletos_creados)) if pistero else Decimal('0.00')
-
-        # ⭐ CALCULAMOS LAS VARIABLES DE LA EMPRESA ANTES DE LA TRANSACCIÓN
         a_nombre_empresa = request.POST.get('a_nombre_empresa') == '1'
         empresa_rif = request.POST.get('empresa_rif', '').strip().upper() if a_nombre_empresa else ''
         empresa_nombre = request.POST.get('empresa_nombre', '').strip() if a_nombre_empresa else ''
+        total_comision_pistero_usd = sum(
+            (b['comision_pistero_usd'] for b in boletos_creados),
+            Decimal('0.00')
+        )
 
         try:
             with transaction.atomic():
@@ -1644,21 +1694,26 @@ def taquilla_cobrar(request, viaje_id):
                     oficina_venta=empleado.oficina,
                     oficina_destino=parada_destino.oficina,
                     dispositivo_venta='Taquilla',
-                    pistero=pistero,
-                    comision_pistero_usd=comision_pistero,
-                    a_nombre_empresa=a_nombre_empresa,  
-                    empresa_rif=empresa_rif,            
-                    empresa_nombre=empresa_nombre       
+                    pistero=pistero if total_comision_pistero_usd > 0 else None,
+                    comision_pistero_usd=total_comision_pistero_usd,
+                    a_nombre_empresa=a_nombre_empresa,
+                    empresa_rif=empresa_rif,
+                    empresa_nombre=empresa_nombre,
                 )
 
                 for p in pagos_lista:
                     Pago.objects.create(
-                        transaccion=transaccion, metodo=p['metodo'],
-                        monto_usd=Decimal(p['monto_usd']), monto_bs=Decimal(p['monto_bs']),
-                        tasa_bcv=tasa_bcv, referencia=p.get('referencia', ''),
-                        estado='confirmado', confirmado_por=request.user, fecha_confirmacion=timezone.now()
+                        transaccion=transaccion,
+                        metodo=p['metodo'],
+                        monto_usd=Decimal(p['monto_usd']),
+                        monto_bs=Decimal(p['monto_bs']),
+                        tasa_bcv=tasa_bcv,
+                        referencia=p.get('referencia', ''),
+                        estado='confirmado',
+                        confirmado_por=request.user,
+                        fecha_confirmacion=timezone.now(),
                     )
-                    
+
                 for b in boletos_creados:
                     asiento = Asiento.objects.select_for_update().get(id=b['asiento_id'], viaje=viaje)
                     if asiento.estado not in ['disponible', 'reservado'] or (
@@ -1670,26 +1725,32 @@ def taquilla_cobrar(request, viaje_id):
                     asiento.reservado_por = None
                     asiento.save()
 
-                    # Snapshot histórico de comisión de oficina (todas las empresas)
-                    snap_comision = calcular_comision_oficina_boleto(b['precio'], empleado.oficina)
-
                     Boleto.objects.create(
-                        transaccion=transaccion, viaje=viaje, asiento=asiento,
+                        transaccion=transaccion,
+                        viaje=viaje,
+                        asiento=asiento,
                         orden_origen=parada_origen.orden,
                         orden_destino=parada_destino.orden,
-                        pasajero_cedula=b['cedula'], pasajero_nombre=b['nombre'], pasajero_telefono=b['telefono'],
+                        pasajero_cedula=b['cedula'],
+                        pasajero_nombre=b['nombre'],
+                        pasajero_telefono=b['telefono'],
                         tipo_pasajero=b['tipo'],
                         porcentaje_descuento=b['porcentaje_descuento'],
                         monto_tarifa_usd=b['precio'],
                         monto_seguro_usd=b['seguro'],
-                        monto_descuento_usd=b['descuento_total_usd'],
-                        monto_total_usd=b['total'], tasa_bcv=tasa_bcv,
+                        monto_descuento_usd=b['descuento_manual_usd'],
+                        monto_total_usd=b['total'],
+                        tarifa_original_usd=b['valor_mostrar'],
+                        comision_pistero_usd=b['comision_pistero_usd'],
+                        tasa_bcv=tasa_dec,
                         monto_total_bs=(b['total'] * tasa_dec).quantize(Decimal('0.01')) if tasa_dec else 0,
-                        comision_oficina_tipo=snap_comision['tipo'],
-                        comision_oficina_valor=snap_comision['valor'],
-                        comision_oficina_monto_usd=snap_comision['monto_usd'],
-                        codigo_qr=generar_codigo_qr(), estado='vendido', vendido_por=request.user,
-                        numero_boleto=generar_numero_boleto(empleado.oficina, es_continuo=obtener_parametro('179', default=False)),
+                        codigo_qr=generar_codigo_qr(),
+                        estado='vendido',
+                        vendido_por=request.user,
+                        numero_boleto=generar_numero_boleto(
+                            empleado.oficina,
+                            es_continuo=obtener_parametro('179', default=False)
+                        ),
                         observacion=b['observacion'],
                     )
 
@@ -1704,18 +1765,23 @@ def taquilla_cobrar(request, viaje_id):
                         boleto_creado.fecha_chequeo = timezone.now()
                         boleto_creado.chequeado_por = request.user
                         nota_auto = f"Auto-chequeado al vender (faltan {int(minutos_para_salida)} min)."
-                        boleto_creado.observacion = (f"{boleto_creado.observacion} | {nota_auto}" if boleto_creado.observacion else nota_auto)[:200]
+                        boleto_creado.observacion = (
+                            f"{boleto_creado.observacion} | {nota_auto}" if boleto_creado.observacion else nota_auto
+                        )[:200]
                         boleto_creado.save()
-                        
+
                         asiento_creado = boleto_creado.asiento
                         asiento_creado.estado = 'usado'
                         asiento_creado.save()
-                        
+
                         MovimientoAsiento.objects.create(
-                            asiento=boleto_creado.asiento, tipo='chequeo',
-                            estado_anterior='vendido', estado_nuevo='usado',
-                            usuario=request.user, motivo=f'Auto-chequeo al vender. Boleto: {boleto_creado.numero_boleto}', 
-                            boleto_relacionado=boleto_creado
+                            asiento=boleto_creado.asiento,
+                            tipo='chequeo',
+                            estado_anterior='vendido',
+                            estado_nuevo='usado',
+                            usuario=request.user,
+                            motivo=f'Auto-chequeo al vender. Boleto: {boleto_creado.numero_boleto}',
+                            boleto_relacionado=boleto_creado,
                         )
 
             request.session.pop('reserva_inicio', None)
@@ -1727,15 +1793,27 @@ def taquilla_cobrar(request, viaje_id):
             return redirect('core:taquilla_mapa', viaje_id=viaje.id)
 
     return render(request, 'taquilla/cobrar.html', {
-        'empleado': empleado, 'viaje': viaje, 'parada_origen': parada_origen,
-        'parada_destino': parada_destino, 'tarifa': tarifa, 'tasa_bcv': tasa_bcv,
-        'valor_seguro': valor_seguro, 'destino_id': destino_id, 'origen_id': origen_id,
-        'asientos_seleccionados': asientos_seleccionados, 'asientos_ids': asientos_ids,
-        'asientos_con_datos': asientos_con_datos, 'total_usd': total_usd, 'total_bs': total_bs,
-        'intervalo_renovacion': intervalo_renovacion, 'descuento_preferencial': descuento_preferencial,
+        'empleado': empleado,
+        'viaje': viaje,
+        'parada_origen': parada_origen,
+        'parada_destino': parada_destino,
+        'tarifa': tarifa,
+        'tasa_bcv': tasa_bcv,
+        'valor_seguro': valor_seguro,
+        'destino_id': destino_id,
+        'origen_id': origen_id,
+        'asientos_seleccionados': asientos_seleccionados,
+        'asientos_ids': asientos_ids,
+        'asientos_con_datos': asientos_con_datos,
+        'total_usd': total_usd,
+        'total_bs': total_bs,
+        'intervalo_renovacion': intervalo_renovacion,
+        'descuento_preferencial': descuento_preferencial,
         'cobrar_seguro_cortesia': cobrar_seguro_cortesia,
         'max_descuento_manual': max_descuento_manual,
-        'expiracion_iso': expiracion_iso, 'segundos_restantes': segundos_restantes, 'minutos_reserva': minutos_reserva,
+        'expiracion_iso': expiracion_iso,
+        'segundos_restantes': segundos_restantes,
+        'minutos_reserva': minutos_reserva,
         'pisteros': pisteros,
         'origen_nombre': parada_origen.oficina.nombre if parada_origen else '',
         'destino_nombre': parada_destino.oficina.nombre if parada_destino else '',
@@ -2466,14 +2544,14 @@ def taquilla_reprogramar_cobro(request, viaje_id, boleto_id):
                         monto_bs=Decimal(p['monto_bs']), tasa_bcv=tasa_bcv_actual, referencia=p.get('referencia', ''),
                         estado='confirmado', confirmado_por=request.user, fecha_confirmacion=timezone.now()
                     )
-                
+
                 Boleto.objects.create(
                     transaccion=transaccion, viaje=viaje_nuevo, asiento=asiento_nuevo,
-                    pasajero_cedula=boleto_viejo.pasajero_cedula, 
-                    pasajero_nombre=boleto_viejo.pasajero_nombre, 
+                    pasajero_cedula=boleto_viejo.pasajero_cedula,
+                    pasajero_nombre=boleto_viejo.pasajero_nombre,
                     pasajero_telefono=boleto_viejo.pasajero_telefono,
-                    tipo_pasajero=boleto_viejo.tipo_pasajero, 
-                    monto_tarifa_usd=tarifa_nueva.monto_usd, 
+                    tipo_pasajero=boleto_viejo.tipo_pasajero,
+                    monto_tarifa_usd=tarifa_nueva.monto_usd,
                     monto_seguro_usd=valor_seguro,
                     monto_total_usd=monto_nuevo_usd, tasa_bcv=tasa_bcv_actual,
                     monto_total_bs=monto_nuevo_bs,
@@ -3788,6 +3866,7 @@ def _obtener_o_crear_porcentaje_empresa():
     except Exception:
         return Decimal('20.00')
 
+@login_required
 def taquilla_liquidar(request):
     try:
         empleado = request.user.usuarioempresa
@@ -3819,14 +3898,14 @@ def taquilla_liquidar(request):
         viaje_id = request.POST.get('viaje_id') or viaje_id_param
         conductores_nombres = request.POST.get('conductores_nombres', '').strip()
         observacion = request.POST.get('observacion', '').strip()
-        
+
         try:
             tasa_bcv = Decimal(str(request.POST.get('tasa_bcv', tasa_bcv)).replace(',', '.')).quantize(Decimal('0.0001'))
             if tasa_bcv < 0:
                 tasa_bcv = Decimal('0.0000')
         except Exception:
             pass
-        
+
         try:
             porcentaje_empresa = Decimal(str(request.POST.get('porcentaje_empresa', porcentaje_default)).replace(',', '.'))
             if porcentaje_empresa < 0 or porcentaje_empresa > 100:
@@ -3845,9 +3924,6 @@ def taquilla_liquidar(request):
                 ).first()
 
                 # ⭐ INCLUIR TANTO LOS YA LIQUIDADOS ANTES COMO LOS NUEVOS ESCANEADOS ('usado')
-                # ~ todos_los_boletos = Boleto.objects.select_for_update().filter(
-                    # ~ viaje=viaje, estado__in=['usado', 'liquidado']
-                # ~ ).select_related('transaccion', 'transaccion__oficina_venta')
                 todos_los_boletos = _filtrar_boletos_parametro_206(
                     Boleto.objects.select_for_update().filter(
                         viaje=viaje, estado__in=['usado', 'liquidado']
@@ -3859,10 +3935,6 @@ def taquilla_liquidar(request):
                     messages.warning(request, "No hay boletos abordados (escaneados) para liquidar en este viaje.")
                     return redirect(f"{reverse('core:taquilla_liquidar')}?viaje_id={viaje_id}&origen={origen_id}&destino={destino_id}")
 
-                if not todos_los_boletos.exists():
-                    messages.warning(request, "No hay boletos abordados (escaneados) para liquidar en este viaje.")
-                    return redirect(f"{reverse('core:taquilla_liquidar')}?viaje_id={viaje_id}&origen={origen_id}&destino={destino_id}")
-                
                 # ⭐ LEER PARÁMETRO 189 (SUMAR SEGURO EN LIQUIDACIÓN)
                 incluir_seguro_en_liquidacion = bool(obtener_parametro('189', default=False))
 
@@ -3873,14 +3945,15 @@ def taquilla_liquidar(request):
                 for b in todos_los_boletos:
                     comision_boleto = obtener_comision_oficina_para_liquidacion(b, viaje, empleado.oficina)
                     total_comision_oficina += comision_boleto
-                    
+
+                    # b.monto_tarifa_usd ya refleja el valor del pasaje con descuentos y sin el vale pie del pistero
                     tarifa_boleto = Decimal(str(b.monto_tarifa_usd or 0))
                     seguro_boleto = Decimal(str(b.monto_seguro_usd or 0)) if incluir_seguro_en_liquidacion else Decimal('0.00')
-                    
+
                     if incluir_seguro_en_liquidacion:
                         total_seguro_liquidacion += seguro_boleto
-                    
-                    # Monto bruto = (tarifa + seguro) - comisión
+
+                    # Monto bruto = (tarifa_neta + seguro_si_aplica) - comisión_oficina
                     aporte_boleto = max(
                         Decimal('0.00'),
                         (tarifa_boleto + seguro_boleto) - comision_boleto
@@ -3888,14 +3961,17 @@ def taquilla_liquidar(request):
                     total_bruto_usd += aporte_boleto
 
                 total_bruto_usd = total_bruto_usd.quantize(Decimal('0.01'))
+                total_bruto_bs = (total_bruto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
                 total_comision_oficina = total_comision_oficina.quantize(Decimal('0.01'))
                 total_seguro_liquidacion = total_seguro_liquidacion.quantize(Decimal('0.01'))
 
-                total_bruto_bs = (total_bruto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
-                monto_empresa_usd = (total_bruto_usd * (porcentaje_empresa / Decimal('100'))).quantize(Decimal('0.01'))
-                
+                # ⭐ SUBTOTAL SIN SEGURO (Base para el % Empresa y Gastos)
+                subtotal_sin_seguro = (total_bruto_usd - total_seguro_liquidacion).quantize(Decimal('0.01'))
 
-                # Gastos Antes
+                # El % de la empresa se calcula sobre el subtotal sin seguro
+                monto_empresa_usd = (subtotal_sin_seguro * (porcentaje_empresa / Decimal('100'))).quantize(Decimal('0.01'))
+
+                # ⭐ CALCULAR GASTOS ANTES (Antes del neto)
                 gastos_antes_montos = request.POST.getlist('gasto_antes_monto[]')
                 gastos_antes_conceptos = request.POST.getlist('gasto_antes_concepto[]')
                 total_gastos_antes = Decimal('0.00')
@@ -3910,7 +3986,7 @@ def taquilla_liquidar(request):
                         total_gastos_antes += val_m
                         lista_gastos_antes.append((concepto_limpio, val_m))
 
-                # Gastos Después (incluyendo flag de ingresos del socio para la 3.ª nota)
+                # ⭐ CALCULAR GASTOS DESPUÉS (incluyendo flag de ingresos del socio para la 3.ª nota)
                 gastos_despues_montos = request.POST.getlist('gasto_despues_monto[]')
                 gastos_despues_conceptos = request.POST.getlist('gasto_despues_concepto[]')
                 gastos_despues_socios = request.POST.getlist('gasto_despues_socio[]')
@@ -3927,7 +4003,8 @@ def taquilla_liquidar(request):
                         total_gastos_despues += val_m
                         lista_gastos_despues.append((concepto_limpio, val_m, es_socio))
 
-                neto_usd = (total_bruto_usd - total_gastos_antes - monto_empresa_usd - total_gastos_despues).quantize(Decimal('0.01'))
+                # ⭐ NETO A PAGAR (Calculado sobre subtotal sin seguro y usando gastos ya definidos)
+                neto_usd = (subtotal_sin_seguro - total_gastos_antes - monto_empresa_usd - total_gastos_despues).quantize(Decimal('0.01'))
                 neto_bs = (neto_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv > 0 else Decimal('0.00')
 
                 default_cond = ', '.join([c for c in [bus.conductor, bus.asistente] if c]) or 'No especificado'
@@ -4078,7 +4155,6 @@ def taquilla_liquidar(request):
         'incluir_seguro_en_liquidacion': bool(obtener_parametro('189', default=False)),
     })
 
-
 def _gastos_ordenados_por_uso(tipo):
     """Devuelve los TipoGasto activos de esa categoría ordenados por frecuencia de uso."""
     usos = dict(
@@ -4201,6 +4277,8 @@ def api_datos_liquidacion(request):
             'seguro_local_usd': float(seguro_local_usd),
             'seguro_externo_usd': float(seguro_externo_usd),
             'tasa_bcv': float(liq_activa.tasa_bcv) if (liq_activa and liq_activa.tasa_bcv) else float(obtener_parametro('107', default=0)),
+            'incluir_seguro': bool(obtener_parametro('189', default=False)),
+            'total_seguro': float(seguro_local_usd + seguro_externo_usd),
         })
     except Exception as e:
         return JsonResponse({'ok': False, 'error': str(e)}, status=500)
@@ -4241,6 +4319,7 @@ def api_buscar_bus(request):
     })
 
 
+@login_required
 def taquilla_liquidacion_detalle(request, liquidacion_id):
     try:
         empleado = request.user.usuarioempresa

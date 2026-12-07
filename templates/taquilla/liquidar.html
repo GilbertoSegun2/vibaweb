@@ -107,8 +107,7 @@
                                 <th>Boleto</th>
                                 <th>Pasajero</th>
                                 <th>Oficina Venta</th>
-                                <th class="text-end">Tarifa USD</th>
-                                <th class="text-end">Seguro USD</th>
+                                <th class="text-end">Tarifa + Seguro USD</th>
                             </tr>
                         </thead>
                         <tbody id="lista-boletos"></tbody>
@@ -252,6 +251,7 @@
 
 <script>
     let tasaBcv = parseFloat("{{ tasa_bcv|default:0 }}".replace(',', '.')) || 0;
+    const porcentajeEstandar = parseFloat("{{ porcentaje_empresa|default:20 }}".replace(',', '.')) || 20;
 
     function actualizarTasaBcvManual() {
         const inp = document.getElementById('tasa_bcv');
@@ -377,11 +377,28 @@
                                 <td>${b.nombre} <small class="text-muted">(${b.cedula})</small></td>
                                 <td>${oficinaText}</td>
                                 <td class="text-end fw-bold">$${parseFloat(b.monto_tarifa_usd).toFixed(2)}</td>
-                                <td class="text-end text-muted">$${parseFloat(b.monto_seguro_usd).toFixed(2)}</td>
                             </tr>
                         `;
                     });
+                    
+                    // ⭐ CALCULAR SUB TOTAL (SIN SEGURO) PARA LOS TOTALES
+                    const incluirSeguro = data.incluir_seguro || false;
+                    const totalSeguro = data.total_seguro || 0;
+                    const subtotalConSeguro = totalBrutoTarifa; // Ya tenemos la suma de tarifa + seguro
+                    const subtotalSinSeguro = subtotalConSeguro - totalSeguro;
 
+                    // Actualizar el resumen de la liquidación con el subtotal sin seguro
+                    document.getElementById('resumen-bruto').value = `$ ${subtotalSinSeguro.toFixed(2)}`;
+                    document.getElementById('resumen-bruto-bs').value = `Bs. ${(subtotalSinSeguro * tasaBcv).toFixed(2)}`;
+
+                    // Recalcular el % de la empresa sobre el subtotal sin seguro
+                    const porcentaje = parseFloat(document.getElementById('porcentaje_empresa').value) || 0;
+                    const montoEmpresa = subtotalSinSeguro * (porcentaje / 100);
+                    document.getElementById('resumen-empresa').value = `$ ${montoEmpresa.toFixed(2)}`;
+
+                    // Recalcular el neto
+                    recalcularTotal();
+                    
                     const segLocalUsd = parseFloat(data.seguro_local_usd || 0);
                     const segExtUsd = parseFloat(data.seguro_externo_usd || 0);
                     document.getElementById('seguro-local-texto').innerText =
@@ -394,8 +411,12 @@
                 if (hayAjenos) leyenda.classList.remove('d-none');
                 else leyenda.classList.add('d-none');
 
-                document.getElementById('resumen-bruto').value = `$ ${totalBrutoTarifa.toFixed(2)}`;
-                document.getElementById('resumen-bruto-bs').value = `Bs. ${(totalBrutoTarifa * tasaBcv).toFixed(2)}`;
+                // ⭐ Calcular subtotal sin seguro
+                const totalSeguro = parseFloat(data.total_seguro || 0);
+                const subtotalSinSeguro = totalBrutoTarifa - totalSeguro;
+
+                document.getElementById('resumen-bruto').value = `$ ${subtotalSinSeguro.toFixed(2)}`;
+                document.getElementById('resumen-bruto-bs').value = `Bs. ${(subtotalSinSeguro * tasaBcv).toFixed(2)}`;
                 recalcularTotal();
             })
             .catch(err => console.error('Error:', err));
@@ -575,8 +596,6 @@
         document.getElementById('resumen-neto').value = `$ ${neto.toFixed(2)}`;
         document.getElementById('resumen-neto-bs').innerText = `Bs. ${(neto * tasaBcv).toFixed(2)}`;
     }
-
-    const porcentajeEstandar = parseFloat("{{ porcentaje_empresa|default:20 }}".replace(',', '.')) || 20;
 
     function verificarCambioPorcentaje() {
         const inp = document.getElementById('porcentaje_empresa');
