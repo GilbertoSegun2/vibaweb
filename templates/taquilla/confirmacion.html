@@ -254,7 +254,7 @@
                 <div class="text-small fw-bold" style="margin: 1px 0 0 0;">RIF: {{ rif_empresa }}</div>
             {% endif %}
             {% if dominio_web_empresa %}
-                <div class="text-small fw-bold" style="margin: 1px 0 0 0;">Visítanos en: {{ dominio_web_empresa }}</div>
+                <div class="text-small fw-bold" style="margin: 1px 0 0 0;">{{ dominio_web_empresa }}</div>
             {% endif %}
             <p class="text-small" style="margin: 2px 0 0 0;">OFICINA: {{ transaccion.oficina_venta.nombre|upper|default:"TAQUILLA" }}</p>
         </div>
