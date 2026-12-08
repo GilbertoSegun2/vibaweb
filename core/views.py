@@ -301,6 +301,32 @@ def login_view(request):
             user = authenticate(request, username=username, password=password)
             
             if user is not None:
+                es_empleado = getattr(user, 'usuarioempresa', None) is not None
+                es_admin_o_staff = bool(user.is_staff or user.is_superuser)
+
+                # ⭐ BLOQUEO DE COMPRAS WEB AL INTENTAR INGRESAR (SOLO CLIENTES WEB, ANTES DE LOGUEAR)
+                if not es_empleado and not es_admin_o_staff:
+                    compras_web_permitidas = str(obtener_parametro('125', default='Sí')).strip().lower() in (
+                        'si', 'sí', 'true', '1', 's', 'yes'
+                    )
+                    if not compras_web_permitidas:
+                        mensaje_bloqueo_web = str(obtener_parametro('126', default='') or '').strip()
+                        if not mensaje_bloqueo_web:
+                            mensaje_bloqueo_web = (
+                                "¡Muy pronto estaremos listos! Estamos finalizando la integración "
+                                "de nuestras pasarelas de pago en línea para brindarte una compra "
+                                "ágil y segura. En los próximos días volverá a estar disponible. "
+                                "Mientras tanto, puedes adquirir tus boletos en nuestras taquillas. "
+                                "¡Gracias por preferirnos!"
+                            )
+                        minutos_login = int(obtener_parametro('185', default=2))
+                        return render(request, 'login.html', {
+                            'form': form,
+                            'minutos_login': minutos_login,
+                            'mostrar_modal_bloqueo_web': True,
+                            'mensaje_bloqueo_web': mensaje_bloqueo_web,
+                        })
+
                 # ⭐ VERIFICAR SI YA HAY UNA SESIÓN ACTIVA ANTES DE LOGUEAR
                 if not (user.is_staff or user.is_superuser):
                     sesion_existente = SesionActiva.objects.filter(user=user).first()
@@ -800,6 +826,23 @@ def pasajeros(request, viaje_id):
 @login_required
 def pago(request, viaje_id):
     viaje = get_object_or_404(Viaje, id=viaje_id)
+    
+    compras_web_permitidas = str(obtener_parametro('125', default='Sí')).strip().lower() in (
+        'si', 'sí', 'true', '1', 's', 'yes'
+    )
+    if not compras_web_permitidas:
+        mensaje_bloqueo_web = str(obtener_parametro('126', default='') or '').strip()
+        if not mensaje_bloqueo_web:
+            mensaje_bloqueo_web = (
+                "¡Muy pronto estaremos listos! Estamos finalizando la integración "
+                "de nuestras pasarelas de pago en línea para brindarte una compra "
+                "ágil y segura. En los próximos días volverá a estar disponible. "
+                "Mientras tanto, puedes adquirir tus boletos en nuestras taquillas. "
+                "¡Gracias por preferirnos!"
+            )
+        messages.info(request, mensaje_bloqueo_web)
+        return redirect('core:inicio')
+    
     
     minutos_bloqueo = int(obtener_parametro('184', default=60))
     ahora = timezone.localtime(timezone.now())
@@ -4430,16 +4473,39 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
 
     calc = _calcular_montos_liquidacion_vfp(boletos, liquidacion.oficina_liquidacion)
 
-    boletos_detalle = [{
-        'asiento': item['boleto'].asiento.numero,
-        'numero_boleto': item['boleto'].numero_boleto or '—',
-        'pasajero': item['boleto'].pasajero_nombre,
-        'cedula': item['boleto'].pasajero_cedula,
-        'oficina': item['oficina_nombre'],
-        'es_propio': item['es_propio'],
-        'tarifa_usd': item['monto_base_liquidar'],
-        'seguro_usd': item['seguro_usd'],
-    } for item in calc['items']]
+    destino_final_ruta = (
+        getattr(getattr(liquidacion.viaje, 'ruta', None), 'destino_final', None)
+        or getattr(getattr(liquidacion.viaje, 'ruta', None), 'nombre', '')
+    )
+
+    ids_destinos = {
+        getattr(item['boleto'], 'orden_destino', None)
+        for item in calc['items']
+        if getattr(item['boleto'], 'orden_destino', None)
+    }
+    oficinas_destino_map = {
+        o.id: o.nombre for o in Oficina.objects.filter(id__in=ids_destinos)
+    }
+
+    boletos_detalle = []
+    for item in calc['items']:
+        b = item['boleto']
+        destino_boleto = (
+            oficinas_destino_map.get(getattr(b, 'orden_destino', None))
+            or getattr(b, 'destino_nombre', None)
+            or destino_final_ruta
+        )
+        boletos_detalle.append({
+            'asiento': b.asiento.numero,
+            'numero_boleto': b.numero_boleto or '—',
+            'pasajero': b.pasajero_nombre,
+            'cedula': b.pasajero_cedula,
+            'oficina': item['oficina_nombre'],
+            'es_propio': item['es_propio'],
+            'tarifa_usd': item['monto_base_liquidar'],
+            'seguro_usd': item['seguro_usd'],
+            'destino': destino_boleto,
+        })
 
     total_bruto_usd = calc['total_bruto_usd']
     total_bruto_bs = (
@@ -4533,6 +4599,8 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         (g.monto_usd for g in gastos_despues_normales), Decimal('0.00')
     )
     
+    total_pasajeros_listin = len(boletos_detalle) + menores_listin.count()
+    
     return render(request, 'taquilla/liquidacion_detalle.html', {
         'liquidacion': liquidacion,
         'gastos': gastos,
@@ -4570,6 +4638,7 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'concepto_nd_liquidacion': concepto_nd_liquidacion,
         'total_nota_seguro_pct_usd': total_nota_seguro_pct_usd,
         'total_gastos_despues_normales_usd': total_gastos_despues_normales_usd,
+        'total_pasajeros_listin': total_pasajeros_listin,
     })
 
     

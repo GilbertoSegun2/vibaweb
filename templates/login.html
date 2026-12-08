@@ -108,6 +108,29 @@
         </div>
     </div>
 </div>
+
+{% if mostrar_modal_bloqueo_web %}
+<div class="modal fade" id="modalBloqueoWeb" tabindex="-1" aria-labelledby="modalBloqueoWebLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header text-white" style="background-color: #003366;">
+                <h5 class="modal-title fw-bold" id="modalBloqueoWebLabel">
+                    <i class="bi bi-info-circle-fill me-2"></i>Compras en línea temporalmente en pausa
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body py-4">
+                <p class="mb-0" style="line-height: 1.55;">{{ mensaje_bloqueo_web|linebreaksbr }}</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary px-4" style="background-color: #003366; border-color: #003366;" data-bs-dismiss="modal">
+                    Entendido
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
@@ -142,4 +165,18 @@ document.addEventListener("DOMContentLoaded", function() {
     }
 });
 </script>
+{% if mostrar_modal_bloqueo_web %}
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+    if (typeof ocultarCarga === 'function') {
+        ocultarCarga();
+    }
+    const modalEl = document.getElementById('modalBloqueoWeb');
+    if (modalEl && typeof bootstrap !== 'undefined') {
+        const modalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modalInstance.show();
+    }
+});
+</script>
+{% endif %}
 {% endblock %}

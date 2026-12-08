@@ -42,16 +42,42 @@
             z-index: 9999;
         }
 
-        body.modo-listin .container,
+        body.modo-listin main.container > *:not(.bloque-listin),
         body.modo-listin .ticket-80mm,
-        body.modo-listin .marca-agua,
-        body.modo-listin .vista-carta,
-        body.modo-listin .notas-debito-media-carta {
+        body.modo-listin .marca-agua {
             display: none !important;
         }
         body.modo-listin .bloque-listin {
             display: block !important;
-            padding: 6px 10px;
+            visibility: visible !important;
+            padding: 8px 12px !important;
+            color: #000 !important;
+            background: #fff !important;
+        }
+        body.modo-listin .bloque-listin * {
+            visibility: visible !important;
+            color: #000 !important;
+        }
+        body.modo-listin .bloque-listin .d-flex {
+            display: flex !important;
+        }
+        body.modo-listin .bloque-listin table {
+            display: table !important;
+            width: 100% !important;
+            border-collapse: collapse !important;
+        }
+        body.modo-listin .bloque-listin thead {
+            display: table-header-group !important;
+        }
+        body.modo-listin .bloque-listin tbody {
+            display: table-row-group !important;
+        }
+        body.modo-listin .bloque-listin tr {
+            display: table-row !important;
+        }
+        body.modo-listin .bloque-listin th,
+        body.modo-listin .bloque-listin td {
+            display: table-cell !important;
         }
 
         body:not(.modo-80mm):not(.modo-listin) .ticket-80mm,
@@ -565,7 +591,7 @@
                 <td>{{ b.asiento }}</td>
                 <td>{{ b.pasajero }}</td>
                 <td>{{ b.cedula }}</td>
-                <td>{{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre }}</td>
+                <td>{{ b.destino|default:liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre }}</td>
             </tr>
             {% endfor %}
             {% for m in menores_listin %}
@@ -578,6 +604,15 @@
             {% endfor %}
         </tbody>
     </table>
+    <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top small">
+        <div>
+            <strong>Boletos:</strong> {{ boletos_detalle|length }} &nbsp;|&nbsp;
+            <strong>Menores sin pasaje:</strong> {{ menores_listin|length }}
+        </div>
+        <div class="fw-bold">
+            Total pasajeros en listín: {{ total_pasajeros_listin|default_if_none:0 }}
+        </div>
+    </div>
 </div>
 
 <!-- ========================================================= -->
@@ -620,7 +655,7 @@
     {% for b in boletos_detalle %}
         <div class="fila-boleto">
             <span class="boleto-izq">
-                {% if not b.es_propio %}*{% endif %}{{ b.numero_boleto }} {{ liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre|truncatechars:11|upper }}
+                {% if not b.es_propio %}*{% endif %}{{ b.numero_boleto }} {{ b.destino|default:liquidacion.viaje.ruta.destino_final|default:liquidacion.viaje.ruta.nombre|truncatechars:11|upper }}
             </span>
             <span class="boleto-der">
                 ${{ b.tarifa_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / {{ b.tarifa_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}
@@ -910,10 +945,18 @@ function imprimirListin() {
     document.body.classList.remove('modo-80mm');
     document.body.classList.add('modo-listin');
     actualizarFechasImpresion();
-    window.print();
-    setTimeout(() => {
+
+    const limpiar = () => {
         document.body.classList.remove('modo-listin');
-    }, 600);
+        window.removeEventListener('afterprint', limpiar);
+    };
+    window.addEventListener('afterprint', limpiar);
+
+    requestAnimationFrame(() => {
+        setTimeout(() => {
+            window.print();
+        }, 150);
+    });
 }
 
 function imprimirActa() {
