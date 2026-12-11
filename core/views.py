@@ -45,6 +45,7 @@ from .utils import (
     generar_codigo_qr, asiento_esta_disponible_en_tramo,
     generar_numero_boleto, generar_imagen_qr_base64, enmascarar_email,
     enviar_correo_con_logo, obtener_ruta_archivo_logo, obtener_remitente_correo,
+    _nombre_saludo_usuario,
     calcular_comision_oficina_boleto,
     obtener_comision_oficina_para_liquidacion,
     _calcular_comision_boleto_oficina,
@@ -1953,63 +1954,69 @@ def taquilla_buscar_pasajero(request):
 def registro_usuario(request):
     if request.user.is_authenticated:
         return redirect('core:inicio')
-    
+
     if request.method == 'POST':
         form = RegistroForm(request.POST)
         if form.is_valid():
             data = form.cleaned_data
-            
-            user = User.objects.create_user(
-                username=data['username'],
-                email=data['email'],
-                password=data['password1'],
-                first_name=data.get('first_name', ''),
-                last_name=data.get('last_name', '')
-            )
-
             minutos_expiracion = int(obtener_parametro('188', default=1))
-            
             codigo = str(random.randint(100000, 999999))
-            cliente = Cliente.objects.create(
-                user=user,
-                cedula=data['cedula'],
-                telefono=data['telefono'],
-                whatsapp=data.get('whatsapp', ''),
-                codigo_verificacion=codigo,
-                fecha_expiracion_codigo=timezone.now() + timedelta(minutes=minutos_expiracion), 
-                email_verificado=False,
-                acepto_terminos=True,
-                fecha_aceptacion_terminos=timezone.now(),
-            )
-            
-            try:
-                html_content = render_to_string('email_verificacion.html', {
-                    'user': user,
-                    'codigo': codigo,
-                    'first_name': _nombre_saludo_usuario(user),
-                    'mostrar_logo': obtener_ruta_archivo_logo() is not None,
-                    'nombre_empresa': obtener_parametro('1', default='Viba-Web'),
-                })
 
-                enviar_correo_con_logo(
-                    subject="Verifica tu cuenta - Viba-Web",
-                    message=f"Tu código de verificación es: {codigo}",
-                    html_content=html_content,
-                    recipient_list=[user.email],
-                    from_email=obtener_remitente_correo(),
-                )
+            try:
+                with transaction.atomic():
+                    user = User.objects.create_user(
+                        username=data['username'],
+                        email=data['email'],
+                        password=data['password1'],
+                        first_name=data.get('first_name', ''),
+                        last_name=data.get('last_name', '')
+                    )
+
+                    Cliente.objects.create(
+                        user=user,
+                        cedula=data['cedula'],
+                        telefono=data['telefono'],
+                        whatsapp=data.get('whatsapp', ''),
+                        codigo_verificacion=codigo,
+                        fecha_expiracion_codigo=timezone.now() + timedelta(minutes=minutos_expiracion),
+                        email_verificado=False,
+                        acepto_terminos=True,
+                        fecha_aceptacion_terminos=timezone.now(),
+                    )
+
+                    html_content = render_to_string('email_verificacion.html', {
+                        'user': user,
+                        'codigo': codigo,
+                        'first_name': _nombre_saludo_usuario(user),
+                        'mostrar_logo': obtener_ruta_archivo_logo() is not None,
+                        'nombre_empresa': obtener_parametro('1', default='Viba-Web'),
+                    })
+
+                    enviar_correo_con_logo(
+                        subject="Verifica tu cuenta - Viba-Web",
+                        message=f"Tu código de verificación es: {codigo}",
+                        html_content=html_content,
+                        recipient_list=[user.email],
+                        from_email=obtener_remitente_correo(),
+                    )
 
                 request.session['verificacion_user_id'] = user.id
-                messages.success(request, f"¡Registro exitoso, {user.first_name}! Te hemos enviado un código de verificación a tu correo: {user.email}. Revisa tu bandeja de entrada y la carpeta de spam.")
+                messages.success(
+                    request,
+                    f"¡Registro exitoso, {user.first_name}! Te hemos enviado un código de verificación a tu correo: {user.email}. Revisa tu bandeja de entrada y la carpeta de spam."
+                )
                 return redirect('core:verificar_email')
 
             except Exception as e:
                 print(f"Error en registro_usuario al enviar correo: {repr(e)}")
-                messages.warning(request, f"Tu cuenta fue creada, pero no pudimos enviar el correo de verificación. Por favor, contacta a soporte. Error: {str(e)}")
+                messages.error(
+                    request,
+                    "No pudimos completar el registro porque falló el envío del correo de verificación. Intenta nuevamente en unos minutos."
+                )
                 return render(request, 'registro.html', {'form': form})
     else:
         form = RegistroForm()
-    
+
     return render(request, 'registro.html', {'form': form})
     
 @require_POST
@@ -2224,23 +2231,17 @@ def buscar_viajes(request):
 def solicitar_desbloqueo_login(request):
     username = request.POST.get('username')
     user = User.objects.filter(username=username).first() or User.objects.filter(email=username).first()
-    
+
     if not user:
         messages.error(request, "Usuario no encontrado.")
         return redirect('core:login')
-    
+
     cliente = getattr(user, 'cliente', None)
     if not cliente:
         messages.error(request, "Esta cuenta no es de tipo cliente.")
         return redirect('core:login')
-    
+
     codigo = str(random.randint(100000, 999999))
-    cliente.codigo_verificacion = codigo
-    cliente.fecha_expiracion_codigo = timezone.now() + timedelta(minutes=15)
-    cliente.save()
-    
-    request.session['usuario_desbloqueo_id'] = user.id
-    
     nombre_empresa = obtener_parametro('1', default='Viba-Web')
     tiene_logo = obtener_ruta_archivo_logo() is not None
 
@@ -2270,19 +2271,26 @@ def solicitar_desbloqueo_login(request):
     """
 
     try:
-        enviar_correo_con_logo(
-            subject='Código de desbloqueo de sesión - Viba-Web',
-            message=f'Hola {_nombre_saludo_usuario(user)},\n\nHas solicitado desbloquear tu sesión activa en Viba-Web.\nTu código de verificación es: {codigo}\n\nEste código expirará en 15 minutos.',
-            html_content=html_content,
-            recipient_list=[user.email],
-            from_email=obtener_remitente_correo(),
-        )
+        with transaction.atomic():
+            cliente.codigo_verificacion = codigo
+            cliente.fecha_expiracion_codigo = timezone.now() + timedelta(minutes=15)
+            cliente.save()
+
+            enviar_correo_con_logo(
+                subject='Código de desbloqueo de sesión - Viba-Web',
+                message=f'Hola {_nombre_saludo_usuario(user)},\n\nHas solicitado desbloquear tu sesión activa en Viba-Web.\nTu código de verificación es: {codigo}\n\nEste código expirará en 15 minutos.',
+                html_content=html_content,
+                recipient_list=[user.email],
+                from_email=obtener_remitente_correo(),
+            )
+
+        request.session['usuario_desbloqueo_id'] = user.id
         messages.success(request, "Te hemos enviado un código de desbloqueo a tu correo electrónico.")
+        return redirect('core:confirmar_desbloqueo')
     except Exception as e:
         print(f"Error en solicitar_desbloqueo_login: {repr(e)}")
-        messages.error(request, f"Error al enviar el correo: {str(e)}")
-
-    return redirect('core:confirmar_desbloqueo')
+        messages.error(request, "No pudimos enviar el correo de desbloqueo. Intente nuevamente.")
+        return redirect('core:login')
     
 def verificar_email(request):
     user_id = request.session.get('verificacion_user_id')
@@ -3630,7 +3638,7 @@ def solicitar_recuperacion_view(request):
 
             enviar_correo_con_logo(
                 subject='Recuperación de contraseña - Viba-Web',
-                message=f'Hola {user.first_name},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
+                message=f'Hola {_nombre_saludo_usuario(user)},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
                 html_content=html_content,
                 recipient_list=[user.email],
                 from_email=obtener_remitente_correo(),
@@ -3768,7 +3776,7 @@ def reenviar_recuperacion_view(request):
 
         enviar_correo_con_logo(
             subject='Nuevo código de recuperación - Viba-Web',
-            message=f'Hola {user.first_name},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
+            message=f'Hola {_nombre_saludo_usuario(user)},\n\nHaga clic en estos dos números en este orden: {codigo_1} y luego {codigo_2}.',
             html_content=html_content,
             recipient_list=[user.email],
             from_email=obtener_remitente_correo(),

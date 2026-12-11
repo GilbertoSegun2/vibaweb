@@ -468,8 +468,10 @@ def obtener_logo_correo(request=None):
 
 def enviar_correo_con_logo(subject, message, html_content, recipient_list, from_email=None):
     """
-    Envía un correo usando Anymail / EmailMultiAlternatives con el logo
-    incrustado como CID para evitar bloqueos de imágenes remotas en Gmail.
+    Envía un correo usando Anymail / EmailMultiAlternatives.
+    Si el HTML referencia 'cid:logo_empresa' y existe el archivo de logo,
+    lo adjunta como imagen inline; si falla al leer/adjuntar la imagen,
+    continúa enviando el correo sin romper la entrega.
     """
     remitente = from_email or obtener_remitente_correo()
     msg = EmailMultiAlternatives(
@@ -480,23 +482,31 @@ def enviar_correo_con_logo(subject, message, html_content, recipient_list, from_
     )
 
     ruta_logo = obtener_ruta_archivo_logo()
-    if ruta_logo and 'cid:logo_empresa' in html_content:
-        mime_type, _ = mimetypes.guess_type(ruta_logo)
-        mimetype_str = mime_type or 'image/png'
+    if ruta_logo and 'cid:logo_empresa' in (html_content or ''):
+        try:
+            mime_type, _ = mimetypes.guess_type(ruta_logo)
+            mimetype_str = mime_type or 'image/png'
 
-        if hasattr(msg, 'attach_inline'):
-            with open(ruta_logo, 'rb') as f:
-                msg.attach_inline(f.read(), filename=os.path.basename(ruta_logo), mimetype=mimetype_str, content_id='logo_empresa')
-        else:
-            with open(ruta_logo, 'rb') as f:
-                img_data = f.read()
-            subtipo = (mimetype_str.split('/')[1] if '/' in mimetype_str else 'png').lower()
-            if subtipo == 'jpg':
-                subtipo = 'jpeg'
-            imagen = MIMEImage(img_data, _subtype=subtipo)
-            imagen.add_header('Content-ID', '<logo_empresa>')
-            imagen.add_header('Content-Disposition', 'inline', filename=os.path.basename(ruta_logo))
-            msg.attach(imagen)
+            if hasattr(msg, 'attach_inline'):
+                with open(ruta_logo, 'rb') as f:
+                    msg.attach_inline(
+                        f.read(),
+                        filename=os.path.basename(ruta_logo),
+                        mimetype=mimetype_str,
+                        content_id='logo_empresa',
+                    )
+            else:
+                with open(ruta_logo, 'rb') as f:
+                    img_data = f.read()
+                subtipo = (mimetype_str.split('/')[1] if '/' in mimetype_str else 'png').lower()
+                if subtipo == 'jpg':
+                    subtipo = 'jpeg'
+                imagen = MIMEImage(img_data, _subtype=subtipo)
+                imagen.add_header('Content-ID', '<logo_empresa>')
+                imagen.add_header('Content-Disposition', 'inline', filename=os.path.basename(ruta_logo))
+                msg.attach(imagen)
+        except Exception as e:
+            print(f"Aviso en enviar_correo_con_logo (no se pudo adjuntar logo): {repr(e)}")
 
     msg.attach_alternative(html_content, 'text/html')
     return msg.send(fail_silently=False)

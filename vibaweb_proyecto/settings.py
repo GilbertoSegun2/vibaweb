@@ -271,7 +271,8 @@ ANYMAIL = {
     "RESEND_API_KEY": config('RESEND_API_KEY', default=''),
 }
 
-DEFAULT_FROM_EMAIL = 'Viba-Web <info@boletoexpreso.com>'
+RESEND_VERIFIED_EMAIL = config('RESEND_VERIFIED_EMAIL', default='info@boletoexpreso.com').strip()
+DEFAULT_FROM_EMAIL = f'Viba-Web <{RESEND_VERIFIED_EMAIL}>'
 
 # ============================================================
 # REDIRECCIÓN DE LOGIN
