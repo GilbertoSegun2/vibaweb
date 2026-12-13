@@ -21,6 +21,7 @@ Thumbs.db
 # Ambiente
 .env
 *.env
+.env.txt
 
 # Backups
 *.bak

@@ -2,7 +2,7 @@
 import json
 import uuid
 import random
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, time
 from decimal import Decimal
 from decimal import Decimal, ROUND_HALF_UP
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -17,7 +17,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.db import models, transaction
-from django.db.models import Q, Count
+from django.db.models import Prefetch, Q, Count
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.template.loader import render_to_string
@@ -51,8 +51,6 @@ from .utils import (
     _calcular_comision_boleto_oficina,
     es_expresos_merida,
 )
-    
-
 
 # ============================================================
 # FUNCIONES AUXILIARES DE SEGURIDAD Y TRAMOS
@@ -5217,4 +5215,260 @@ def taquilla_liquidaciones_lista(request):
         'filtro_numero': numero_q,
         'filtro_bus': bus_q,
         'filtro_estado': estado_q,
+    })
+
+def _construir_reporte_ventas_boletos(boletos_qs, moneda='usd', tasa_fallback=Decimal('0.00')):
+    """
+    Calcula filas y totales de boletos para reportes de ventas.
+    - Ordena por numero_boleto y coloca los boletos 'anulado' al final en negativo.
+    - No expone nombre, cédula ni teléfono de pasajero.
+    """
+    moneda_norm = 'bs' if str(moneda).lower() == 'bs' else 'usd'
+    tasa_def = Decimal(str(tasa_fallback or '0.00'))
+
+    metodos_display = dict(Pago.METODOS)
+    boletos_lista = list(boletos_qs)
+
+    def _clave_orden(b):
+        es_anulado = 1 if b.estado == 'anulado' else 0
+        num_str = (b.numero_boleto or '').strip()
+        return (es_anulado, num_str, b.id)
+
+    boletos_lista.sort(key=_clave_orden)
+
+    filas = []
+    totales = {
+        'cantidad_activos': 0,
+        'cantidad_anulados': 0,
+        'tarifa_original': Decimal('0.00'),
+        'descuento_manual': Decimal('0.00'),
+        'pago_pistero': Decimal('0.00'),
+        'tarifa_neta': Decimal('0.00'),
+        'seguro': Decimal('0.00'),
+        'total_boleto': Decimal('0.00'),
+    }
+
+    for b in boletos_lista:
+        signo = Decimal('-1') if b.estado == 'anulado' else Decimal('1')
+
+        tasa_b = Decimal(str(b.tasa_bcv or '0'))
+        if tasa_b <= 0:
+            tx_tasa = Decimal(str(getattr(b.transaccion, 'tasa_bcv', None) or '0'))
+            tasa_b = tx_tasa if tx_tasa > 0 else tasa_def
+
+        factor = tasa_b if (moneda_norm == 'bs' and tasa_b > 0) else Decimal('1')
+
+        # Tarifa original base del boleto
+        tarifa_orig_usd = Decimal(str(b.tarifa_original_usd or '0'))
+        if tarifa_orig_usd <= 0:
+            tarifa_orig_usd = (
+                Decimal(str(b.monto_tarifa_usd or '0'))
+                + Decimal(str(b.monto_descuento_usd or '0'))
+                + Decimal(str(b.comision_pistero_usd or '0'))
+            )
+
+        desc_manual_usd = Decimal(str(b.monto_descuento_usd or '0'))
+        pago_pistero_usd = Decimal(str(b.comision_pistero_usd or '0'))
+        seguro_usd = Decimal(str(b.monto_seguro_usd or '0'))
+
+        # Tarifa original menos descuento manual y menos pago del pistero
+        tarifa_neta_usd = max(
+            Decimal('0.00'),
+            tarifa_orig_usd - desc_manual_usd - pago_pistero_usd
+        )
+        total_boleto_usd = tarifa_neta_usd + seguro_usd
+
+        tarifa_orig_val = (tarifa_orig_usd * factor * signo).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        desc_manual_val = (desc_manual_usd * factor * signo).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        pago_pistero_val = (pago_pistero_usd * factor * signo).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        tarifa_neta_val = (tarifa_neta_usd * factor * signo).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        seguro_val = (seguro_usd * factor * signo).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        total_boleto_val = (total_boleto_usd * factor * signo).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+        if b.estado == 'anulado':
+            totales['cantidad_anulados'] += 1
+        else:
+            totales['cantidad_activos'] += 1
+
+        totales['tarifa_original'] += tarifa_orig_val
+        totales['descuento_manual'] += desc_manual_val
+        totales['pago_pistero'] += pago_pistero_val
+        totales['tarifa_neta'] += tarifa_neta_val
+        totales['seguro'] += seguro_val
+        totales['total_boleto'] += total_boleto_val
+
+        pagos_tx = list(b.transaccion.pagos.all()) if b.transaccion else []
+        if pagos_tx:
+            metodos_str = ', '.join(
+                dict.fromkeys(metodos_display.get(p.metodo, p.metodo) for p in pagos_tx if p.metodo)
+            ) or '—'
+        else:
+            metodos_str = '—'
+
+        oficina_nombre = '—'
+        if b.transaccion and b.transaccion.oficina_venta:
+            oficina_nombre = f"{b.transaccion.oficina_venta.codigo} - {b.transaccion.oficina_venta.nombre}"
+        elif getattr(b.vendido_por, 'usuarioempresa', None) and b.vendido_por.usuarioempresa.oficina:
+            of_emp = b.vendido_por.usuarioempresa.oficina
+            oficina_nombre = f"{of_emp.codigo} - {of_emp.nombre}"
+
+        taquillero_nombre = '—'
+        if b.vendido_por:
+            taquillero_nombre = b.vendido_por.get_full_name() or b.vendido_por.username
+
+        filas.append({
+            'numero_boleto': b.numero_boleto or f"ID-{b.id}",
+            'asiento': b.asiento.numero if b.asiento else '—',
+            'estado': b.estado,
+            'es_anulado': b.estado == 'anulado',
+            'oficina': oficina_nombre,
+            'taquillero': taquillero_nombre,
+            'forma_pago': metodos_str,
+            'tarifa_original': tarifa_orig_val,
+            'descuento_manual': desc_manual_val,
+            'pago_pistero': pago_pistero_val,
+            'tarifa_neta': tarifa_neta_val,
+            'seguro': seguro_val,
+            'total_boleto': total_boleto_val,
+        })
+
+    return filas, totales, moneda_norm
+
+
+def _parsear_rango_fechas(desde_str, hasta_str):
+    hoy = timezone.localtime(timezone.now()).date()
+    try:
+        fecha_desde = datetime.strptime(desde_str, '%Y-%m-%d').date() if desde_str else hoy
+    except ValueError:
+        fecha_desde = hoy
+
+    try:
+        fecha_hasta = datetime.strptime(hasta_str, '%Y-%m-%d').date() if hasta_str else fecha_desde
+    except ValueError:
+        fecha_hasta = fecha_desde
+
+    if fecha_hasta < fecha_desde:
+        fecha_desde, fecha_hasta = fecha_hasta, fecha_desde
+
+    tz = timezone.get_current_timezone()
+    inicio_dt = timezone.make_aware(datetime.combine(fecha_desde, time.min), tz)
+    fin_dt = timezone.make_aware(datetime.combine(fecha_hasta, time.max), tz)
+    return fecha_desde, fecha_hasta, inicio_dt, fin_dt
+
+
+@login_required
+@empleado_requerido()
+def taquilla_reporte_ventas_taquillero(request):
+    try:
+        empleado = request.user.usuarioempresa
+    except UsuarioEmpresa.DoesNotExist:
+        messages.error(request, "No tiene permisos.")
+        return redirect('core:inicio')
+
+    desde_str = (request.GET.get('desde') or '').strip()
+    hasta_str = (request.GET.get('hasta') or '').strip()
+    moneda = (request.GET.get('moneda') or 'usd').strip().lower()
+    usuario_id_str = (request.GET.get('usuario_id') or '').strip()
+
+    fecha_desde, fecha_hasta, inicio_dt, fin_dt = _parsear_rango_fechas(desde_str, hasta_str)
+
+    if usuario_id_str.isdigit():
+        usuario_id_sel = int(usuario_id_str)
+    else:
+        usuario_id_sel = request.user.id
+
+    empleados_qs = UsuarioEmpresa.objects.select_related('user', 'oficina').filter(activo=True).order_by('user__first_name', 'user__username')
+
+    boletos_qs = (
+        Boleto.objects.filter(
+            vendido_por_id=usuario_id_sel,
+            fecha_venta__gte=inicio_dt,
+            fecha_venta__lte=fin_dt,
+        )
+        .exclude(estado='pendiente_verificacion')
+        .select_related('asiento', 'vendido_por', 'vendido_por__usuarioempresa', 'vendido_por__usuarioempresa__oficina', 'transaccion', 'transaccion__oficina_venta')
+        .prefetch_related(Prefetch('transaccion__pagos', queryset=Pago.objects.all()))
+    )
+
+    tasa_fallback = Decimal(str(obtener_parametro('107', default=0) or 0))
+    filas, totales, moneda_norm = _construir_reporte_ventas_boletos(boletos_qs, moneda=moneda, tasa_fallback=tasa_fallback)
+
+    usuario_sel = empleados_qs.filter(user_id=usuario_id_sel).first()
+    nombre_taquillero = (
+        (usuario_sel.user.get_full_name() or usuario_sel.user.username)
+        if usuario_sel else request.user.get_full_name() or request.user.username
+    )
+
+    return render(request, 'taquilla/reporte_ventas.html', {
+        'titulo_reporte': 'Reporte de Ventas por Taquillero',
+        'tipo_reporte': 'taquillero',
+        'empleado': empleado,
+        'empleados': empleados_qs,
+        'usuario_id_sel': usuario_id_sel,
+        'nombre_taquillero': nombre_taquillero,
+        'desde': fecha_desde.strftime('%Y-%m-%d'),
+        'hasta': fecha_hasta.strftime('%Y-%m-%d'),
+        'moneda': moneda_norm,
+        'simbolo_moneda': 'Bs.' if moneda_norm == 'bs' else '$',
+        'filas': filas,
+        'totales': totales,
+    })
+
+
+@login_required
+@empleado_requerido()
+def taquilla_reporte_ventas_oficina(request):
+    try:
+        empleado = request.user.usuarioempresa
+    except UsuarioEmpresa.DoesNotExist:
+        messages.error(request, "No tiene permisos.")
+        return redirect('core:inicio')
+
+    desde_str = (request.GET.get('desde') or '').strip()
+    hasta_str = (request.GET.get('hasta') or '').strip()
+    moneda = (request.GET.get('moneda') or 'usd').strip().lower()
+    oficina_id_str = (request.GET.get('oficina_id') or '').strip()
+
+    fecha_desde, fecha_hasta, inicio_dt, fin_dt = _parsear_rango_fechas(desde_str, hasta_str)
+
+    if oficina_id_str.isdigit():
+        oficina_id_sel = int(oficina_id_str)
+    else:
+        oficina_id_sel = empleado.oficina_id
+
+    oficinas_qs = Oficina.objects.filter(activa=True).order_by('nombre')
+
+    boletos_qs = (
+        Boleto.objects.filter(
+            fecha_venta__gte=inicio_dt,
+            fecha_venta__lte=fin_dt,
+        )
+        .filter(
+            Q(transaccion__oficina_venta_id=oficina_id_sel)
+            | Q(transaccion__oficina_venta__isnull=True, vendido_por__usuarioempresa__oficina_id=oficina_id_sel)
+        )
+        .exclude(estado='pendiente_verificacion')
+        .select_related('asiento', 'vendido_por', 'vendido_por__usuarioempresa', 'vendido_por__usuarioempresa__oficina', 'transaccion', 'transaccion__oficina_venta')
+        .prefetch_related(Prefetch('transaccion__pagos', queryset=Pago.objects.all()))
+    )
+
+    tasa_fallback = Decimal(str(obtener_parametro('107', default=0) or 0))
+    filas, totales, moneda_norm = _construir_reporte_ventas_boletos(boletos_qs, moneda=moneda, tasa_fallback=tasa_fallback)
+
+    oficina_sel = oficinas_qs.filter(id=oficina_id_sel).first()
+    nombre_oficina = f"{oficina_sel.codigo} - {oficina_sel.nombre}" if oficina_sel else empleado.oficina.nombre
+
+    return render(request, 'taquilla/reporte_ventas.html', {
+        'titulo_reporte': 'Reporte de Ventas por Oficina',
+        'tipo_reporte': 'oficina',
+        'empleado': empleado,
+        'oficinas': oficinas_qs,
+        'oficina_id_sel': oficina_id_sel,
+        'nombre_oficina': nombre_oficina,
+        'desde': fecha_desde.strftime('%Y-%m-%d'),
+        'hasta': fecha_hasta.strftime('%Y-%m-%d'),
+        'moneda': moneda_norm,
+        'simbolo_moneda': 'Bs.' if moneda_norm == 'bs' else '$',
+        'filas': filas,
+        'totales': totales,
     })

@@ -1,0 +1,179 @@
+{% extends 'base.html' %}
+{% load humanize %}
+
+{% block title %}{{ titulo_reporte }} - Taquilla{% endblock %}
+
+{% block extra_css %}
+<style>
+    @media print {
+        .no-print, nav, .navbar, footer { display: none !important; }
+        body { background: #fff !important; margin: 0; padding: 0; }
+        .container { max-width: 100% !important; width: 100% !important; }
+        table { font-size: 11px !important; }
+        th, td { padding: 4px 6px !important; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 no-print">
+        <div>
+            <h2 style="color: #003366;" class="mb-0">
+                <i class="bi bi-file-earmark-bar-graph"></i> {{ titulo_reporte }}
+            </h2>
+            <small class="text-muted">
+                Ordenado por N° de boleto · Boletos anulados al final en negativo para restar automáticamente.
+            </small>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" onclick="window.print()" class="btn btn-primary">
+                <i class="bi bi-printer"></i> Imprimir
+            </button>
+            <a href="{% url 'core:taquilla_inicio' %}" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left"></i> Volver a Taquilla
+            </a>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4 no-print">
+        <div class="card-body">
+            <form method="get" class="row g-3 align-items-end">
+                {% if tipo_reporte == 'taquillero' %}
+                <div class="col-md-4">
+                    <label class="form-label fw-bold small">Taquillero / Usuario</label>
+                    <select name="usuario_id" class="form-select">
+                        {% for emp in empleados %}
+                            <option value="{{ emp.user.id }}" {% if emp.user.id == usuario_id_sel %}selected{% endif %}>
+                                {{ emp.user.get_full_name|default:emp.user.username }} ({{ emp.oficina.codigo }})
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% else %}
+                <div class="col-md-4">
+                    <label class="form-label fw-bold small">Oficina</label>
+                    <select name="oficina_id" class="form-select">
+                        {% for of in oficinas %}
+                            <option value="{{ of.id }}" {% if of.id == oficina_id_sel %}selected{% endif %}>
+                                {{ of.codigo }} - {{ of.nombre }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+
+                <div class="col-md-2">
+                    <label class="form-label fw-bold small">Desde</label>
+                    <input type="date" name="desde" class="form-control" value="{{ desde }}" required>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label fw-bold small">Hasta</label>
+                    <input type="date" name="hasta" class="form-control" value="{{ hasta }}" required>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label fw-bold small">Moneda</label>
+                    <select name="moneda" class="form-select">
+                        <option value="usd" {% if moneda == 'usd' %}selected{% endif %}>Dólares ($)</option>
+                        <option value="bs" {% if moneda == 'bs' %}selected{% endif %}>Bolívares (Bs.)</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-success w-100">
+                        <i class="bi bi-search"></i> Generar
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 border-bottom pb-2">
+                <div>
+                    <strong>{{ titulo_reporte }}</strong> ·
+                    {% if tipo_reporte == 'taquillero' %}
+                        <span>Usuario: <strong>{{ nombre_taquillero }}</strong></span>
+                    {% else %}
+                        <span>Oficina: <strong>{{ nombre_oficina }}</strong></span>
+                    {% endif %}
+                </div>
+                <div class="small">
+                    <strong>Rango:</strong> {{ desde }} al {{ hasta }} &nbsp;|&nbsp;
+                    <strong>Moneda:</strong> {% if moneda == 'bs' %}Bolívares (Bs.){% else %}Dólares ($){% endif %}
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>N° Boleto</th>
+                            <th>Asiento</th>
+                            {% if tipo_reporte == 'oficina' %}
+                                <th>Taquillero</th>
+                            {% else %}
+                                <th>Oficina</th>
+                            {% endif %}
+                            <th>Forma de Pago</th>
+                            <th class="text-end">Tarifa Orig. ({{ simbolo_moneda }})</th>
+                            <th class="text-end">Desc. Manual ({{ simbolo_moneda }})</th>
+                            <th class="text-end">Pistero ({{ simbolo_moneda }})</th>
+                            <th class="text-end">Tarifa Neta ({{ simbolo_moneda }})</th>
+                            <th class="text-end">Seguro ({{ simbolo_moneda }})</th>
+                            <th class="text-end">Total ({{ simbolo_moneda }})</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for f in filas %}
+                        <tr class="{% if f.es_anulado %}table-danger text-danger fw-semibold{% endif %}">
+                            <td class="font-monospace">
+                                {{ f.numero_boleto }}
+                                {% if f.es_anulado %}<span class="badge bg-danger ms-1">ANULADO</span>{% endif %}
+                            </td>
+                            <td>{{ f.asiento }}</td>
+                            {% if tipo_reporte == 'oficina' %}
+                                <td>{{ f.taquillero }}</td>
+                            {% else %}
+                                <td>{{ f.oficina }}</td>
+                            {% endif %}
+                            <td>{{ f.forma_pago }}</td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ f.tarifa_original|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ f.descuento_manual|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ f.pago_pistero|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ f.tarifa_neta|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ f.seguro|floatformat:2 }}</td>
+                            <td class="text-end font-monospace fw-bold">{{ simbolo_moneda }} {{ f.total_boleto|floatformat:2 }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="10" class="text-center text-muted py-4">
+                                No hay boletos registrados para los filtros seleccionados.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    {% if filas %}
+                    <tfoot class="table-light fw-bold">
+                        <tr>
+                            <td colspan="4">
+                                TOTALES (Vigentes/Liqu.: {{ totales.cantidad_activos }} · Anulados: {{ totales.cantidad_anulados }})
+                            </td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ totales.tarifa_original|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ totales.descuento_manual|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ totales.pago_pistero|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ totales.tarifa_neta|floatformat:2 }}</td>
+                            <td class="text-end font-monospace">{{ simbolo_moneda }} {{ totales.seguro|floatformat:2 }}</td>
+                            <td class="text-end font-monospace text-success">{{ simbolo_moneda }} {{ totales.total_boleto|floatformat:2 }}</td>
+                        </tr>
+                    </tfoot>
+                    {% endif %}
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

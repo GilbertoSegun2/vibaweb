@@ -37,6 +37,17 @@
                 max-width: 100% !important;
             }
         }
+        .dropdown-menu .dropdown-submenu {
+			position: relative;
+		}
+		.dropdown-menu .dropdown-submenu > .dropdown-menu {
+			top: 0;
+			left: 100%;
+			margin-top: -6px;
+		}
+		.dropdown-menu .dropdown-submenu:hover > .dropdown-menu {
+			display: block;
+		}
     </style>
     
     {% block extra_css %}{% endblock %}
@@ -146,6 +157,20 @@
                                 <li>
                                     <a class="dropdown-item" href="{% url 'core:taquilla_consultar_boleto' %}">
                                         <i class="bi bi-search me-1"></i> Consultar Boleto
+                                    </a>
+                                </li>
+                                <li><hr class="dropdown-divider"></li>
+                                <li>
+                                    <span class="dropdown-header small text-muted">Reportes de Ventas</span>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item" href="{% url 'core:taquilla_reporte_ventas_taquillero' %}">
+                                        <i class="bi bi-person-badge me-1"></i> Por Taquillero
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="dropdown-item" href="{% url 'core:taquilla_reporte_ventas_oficina' %}">
+                                        <i class="bi bi-building me-1"></i> Por Oficina
                                     </a>
                                 </li>
                                 {% if user.usuarioempresa.rol == 'admin_oficina' or user.is_superuser %}

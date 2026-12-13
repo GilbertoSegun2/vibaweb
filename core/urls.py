@@ -126,4 +126,10 @@ urlpatterns = [
     # ============================================================
     path('taquilla/tickets-maleta/', views.taquilla_tickets_maleta, name='taquilla_tickets_maleta'),
     path('taquilla/tickets-maleta/imprimir/', views.taquilla_tickets_maleta_imprimir, name='taquilla_tickets_maleta_imprimir'),
+    
+    # ============================================================
+    # REPORTES
+    # ============================================================
+    path('taquilla/reportes/taquillero/', views.taquilla_reporte_ventas_taquillero, name='taquilla_reporte_ventas_taquillero'),
+    path('taquilla/reportes/oficina/', views.taquilla_reporte_ventas_oficina, name='taquilla_reporte_ventas_oficina'),
 ]
