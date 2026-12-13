@@ -1,32 +1,32 @@
 # ─────────── STDLIB ───────────
+import hmac
 import json
-import uuid
 import random
-from datetime import datetime, timedelta, time
-from decimal import Decimal
-from decimal import Decimal, ROUND_HALF_UP
+import threading
+import uuid
+from datetime import datetime, time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from email.utils import formataddr
-from decouple import config
 
 # ─────────── DJANGO ───────────
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout, logout
+from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.db import transaction
-from django.db import models, transaction
-from django.db.models import Prefetch, Q, Count
-from django.http import JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
-from django.template.loader import render_to_string
-from django.urls import reverse                                 # ⭐ NUEVO
-from django.utils import timezone
-from django.views.decorators.http import require_POST
 from django.core.mail import send_mail
-        
+from django.db import close_old_connections, models, transaction
+from django.db.models import Count, Prefetch, Q
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
 # ─────────── TERCEROS ───────────
+from decouple import config
 
 # ─────────── LOCALES ───────────
 from .models import (
@@ -39,7 +39,6 @@ from .models import (
 )
 from .forms import RegistroForm, LoginForm, PagoWebForm, PasajeroForm, PasarelaVirtualForm
 from .permissions import empleado_requerido
-
 from .utils import (
     obtener_parametro, liberar_reservas_vencidas, generar_codigo_transaccion,
     generar_codigo_qr, asiento_esta_disponible_en_tramo,
@@ -51,7 +50,6 @@ from .utils import (
     _calcular_comision_boleto_oficina,
     es_expresos_merida,
 )
-
 # ============================================================
 # FUNCIONES AUXILIARES DE SEGURIDAD Y TRAMOS
 # ============================================================
@@ -5472,3 +5470,180 @@ def taquilla_reporte_ventas_oficina(request):
         'filas': filas,
         'totales': totales,
     })
+
+
+def _apikey_valida(request):
+    esperada = getattr(settings, "BNC_API_KEY", "") or ""
+    recibida = request.headers.get("x-api-key") or ""
+    if not esperada or not recibida:
+        return False
+    return hmac.compare_digest(recibida.strip(), esperada.strip())
+
+
+def _extraer_datos_notificacion(payload):
+    """
+    Normaliza campos comunes y específicos de NotificationPush V2.0
+    para P2P (Pago Móvil) y TRF/DEP (Transferencia/Depósito).
+    """
+    referencia = (
+        payload.get("OriginBankReference")
+        or payload.get("DestinyBankReference")
+        or payload.get("Reference")
+        or ""
+    )
+    monto_bs = payload.get("Amount")
+
+    # Campos específicos P2P
+    client_phone = payload.get("ClientPhone") or ""
+    concept = payload.get("Concept") or ""
+    client_id = payload.get("ClientID") or ""
+    commerce_phone = payload.get("CommercePhone") or ""
+
+    # Campos específicos TRF/DEP
+    debtor_account = payload.get("DebtorAccount") or ""
+    debtor_id = payload.get("DebtorID") or ""
+    creditor_account = payload.get("CreditorAccount") or ""
+
+    # Detección orientativa del tipo de notificación
+    if client_phone or commerce_phone or concept:
+        tipo_notif = "P2P"
+    elif debtor_account or creditor_account:
+        tipo_notif = "TRF_DEP"
+    else:
+        tipo_notif = "DESCONOCIDO"
+
+    detalle = {
+        "tipo_notif": tipo_notif,
+        "client_phone": str(client_phone).strip(),
+        "concept": str(concept).strip(),
+        "client_id": str(client_id).strip(),
+        "commerce_phone": str(commerce_phone).strip(),
+        "debtor_account": str(debtor_account).strip(),
+        "debtor_id": str(debtor_id).strip(),
+        "creditor_account": str(creditor_account).strip(),
+    }
+    return str(referencia).strip(), monto_bs, detalle
+
+
+def _confirmar_transaccion_atomica(referencia_o_codigo, monto_notif_bs=None, detalle=None):
+    if not referencia_o_codigo:
+        return "referencia_vacia"
+
+    detalle = detalle or {}
+
+    with transaction.atomic():
+        transaccion = (
+            Transaccion.objects.select_for_update()
+            .filter(codigo=referencia_o_codigo)
+            .first()
+        )
+        if not transaccion:
+            pago_match = (
+                Pago.objects.select_related("transaccion")
+                .filter(referencia=referencia_o_codigo)
+                .first()
+            )
+            if pago_match:
+                transaccion = (
+                    Transaccion.objects.select_for_update()
+                    .filter(pk=pago_match.transaccion_id)
+                    .first()
+                )
+
+        if not transaccion:
+            return "no_encontrada"
+
+        if transaccion.estado != "pendiente_verificacion":
+            return f"estado_actual_{transaccion.estado}"
+
+        if monto_notif_bs is not None:
+            try:
+                monto_dec = Decimal(str(monto_notif_bs))
+            except (InvalidOperation, TypeError, ValueError):
+                return "monto_invalido"
+
+            if abs((transaccion.monto_total_bs or Decimal("0.00")) - monto_dec) > Decimal("0.01"):
+                return "monto_no_coincide"
+
+        ahora = timezone.now()
+        tipo_notif = detalle.get("tipo_notif", "SNP")
+        resumen_snp = f"BNC SNP ({tipo_notif}) ref={referencia_o_codigo}"
+        if detalle.get("client_phone"):
+            resumen_snp += f" tel={detalle['client_phone']}"
+        if detalle.get("debtor_account"):
+            resumen_snp += f" cta={detalle['debtor_account']}"
+
+        transaccion.estado = "confirmada"
+        transaccion.fecha_confirmacion = ahora
+        if not transaccion.observacion:
+            transaccion.observacion = resumen_snp[:200]
+        transaccion.save(update_fields=["estado", "fecha_confirmacion", "observacion"])
+
+        for pago in transaccion.pagos.select_for_update().filter(estado="pendiente"):
+            pago.estado = "confirmado"
+            pago.fecha_confirmacion = ahora
+            if not pago.observacion:
+                pago.observacion = resumen_snp[:200]
+            pago.save(update_fields=["estado", "fecha_confirmacion", "observacion"])
+
+        boletos = list(
+            transaccion.boletos.select_related("asiento").select_for_update()
+        )
+        for boleto in boletos:
+            boleto.estado = "vendido"
+            boleto.save(update_fields=["estado"])
+
+            asiento = boleto.asiento
+            if asiento:
+                estado_ant = asiento.estado
+                asiento.estado = "vendido"
+                asiento.reservado_hasta = None
+                asiento.reservado_por = None
+                asiento.save(update_fields=["estado", "reservado_hasta", "reservado_por"])
+
+                MovimientoAsiento.objects.create(
+                    asiento=asiento,
+                    tipo="venta",
+                    estado_anterior=estado_ant,
+                    estado_nuevo="vendido",
+                    usuario=None,
+                    motivo=resumen_snp[:200],
+                    boleto_relacionado=boleto,
+                )
+
+        return "confirmada"
+
+
+@csrf_exempt
+@require_POST
+def webhook_bnc_notificacion(request):
+    """
+    Valida autenticación y JSON rápido, lanza el procesamiento en segundo plano
+    y responde HTTP 200 OK de forma inmediata.
+    """
+    if not _apikey_valida(request):
+        return HttpResponse("Credenciales inválidas", status=401)
+
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return HttpResponse("JSON inválido", status=400)
+
+    referencia, monto_bs, detalle = _extraer_datos_notificacion(payload)
+
+    def procesar_en_segundo_plano():
+        close_old_connections()
+        try:
+            resultado = _confirmar_transaccion_atomica(
+                referencia_o_codigo=referencia,
+                monto_notif_bs=monto_bs,
+                detalle=detalle,
+            )
+            print(f"Webhook BNC SNP resultado [{referencia}]: {resultado}")
+        except Exception as exc:
+            print(f"Error procesando webhook BNC en segundo plano [{referencia}]: {exc}")
+        finally:
+            close_old_connections()
+
+    threading.Thread(target=procesar_en_segundo_plano, daemon=True).start()
+    return HttpResponse("OK", status=200)

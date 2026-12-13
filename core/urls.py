@@ -132,4 +132,9 @@ urlpatterns = [
     # ============================================================
     path('taquilla/reportes/taquillero/', views.taquilla_reporte_ventas_taquillero, name='taquilla_reporte_ventas_taquillero'),
     path('taquilla/reportes/oficina/', views.taquilla_reporte_ventas_oficina, name='taquilla_reporte_ventas_oficina'),
+    
+    # ============================================================
+    # BNC
+    # ============================================================
+    path('api/webhook/bnc/', views.webhook_bnc_notificacion, name='webhook_bnc'),
 ]
