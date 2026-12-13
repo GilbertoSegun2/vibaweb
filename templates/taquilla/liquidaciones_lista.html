@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+{% load humanize moneda_tags %}
+
+{% block title %}Consulta de Liquidaciones - Taquilla{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div>
+            <h2 style="color: #003366;" class="mb-0">
+                <i class="bi bi-journal-text"></i> Liquidaciones por Oficina
+            </h2>
+            <small class="text-muted">
+                Las actas de otras oficinas se abren en <strong>solo lectura</strong> (sin opción de anular o modificar).
+            </small>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{% url 'core:taquilla_liquidar' %}" class="btn btn-success">
+                <i class="bi bi-cash-stack"></i> Nueva / Liquidar Viaje
+            </a>
+            <a href="{% url 'core:taquilla_inicio' %}" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left"></i> Volver a Taquilla
+            </a>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <form method="get" class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label fw-bold small">Oficina</label>
+                    <select name="oficina" class="form-select form-select-sm">
+                        <option value="">Todas las oficinas</option>
+                        {% for of in oficinas %}
+                            <option value="{{ of.id }}" {% if filtro_oficina == of.id|stringformat:"s" %}selected{% endif %}>
+                                {{ of.codigo }} - {{ of.nombre }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold small">Fecha liquidación</label>
+                    <input type="date" name="fecha" class="form-control form-control-sm" value="{{ filtro_fecha }}">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold small">N° Liquidación</label>
+                    <input type="text" name="numero" class="form-control form-control-sm" placeholder="Ej: 001-000012" value="{{ filtro_numero }}">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold small">Bus / Placa</label>
+                    <input type="text" name="bus" class="form-control form-control-sm" placeholder="Ej: 0061 o ABC123" value="{{ filtro_bus }}">
+                </div>
+                <div class="col-md-1">
+                    <label class="form-label fw-bold small">Estado</label>
+                    <select name="estado" class="form-select form-select-sm">
+                        <option value="">Todos</option>
+                        <option value="activa" {% if filtro_estado == 'activa' %}selected{% endif %}>Activa</option>
+                        <option value="anulada" {% if filtro_estado == 'anulada' %}selected{% endif %}>Anulada</option>
+                    </select>
+                </div>
+                <div class="col-md-2 d-flex gap-1">
+                    <button type="submit" class="btn btn-primary btn-sm w-100">
+                        <i class="bi bi-search"></i> Buscar
+                    </button>
+                    <a href="{% url 'core:taquilla_liquidaciones_lista' %}" class="btn btn-outline-secondary btn-sm" title="Limpiar">
+                        <i class="bi bi-x-lg"></i>
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>N° Liquidación</th>
+                            <th>Oficina</th>
+                            <th>Fecha Liq.</th>
+                            <th>Viaje / Ruta</th>
+                            <th>Bus</th>
+                            <th class="text-end">Total Bruto USD</th>
+                            <th class="text-end">Neto USD</th>
+                            <th>Estado</th>
+                            <th class="text-end">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for liq in liquidaciones %}
+                        <tr>
+                            <td class="font-monospace fw-bold">{{ liq.numero_liquidacion }}</td>
+                            <td>
+                                {{ liq.oficina_liquidacion.codigo }} - {{ liq.oficina_liquidacion.nombre }}
+                                {% if liq.es_solo_lectura %}
+                                    <span class="badge bg-secondary ms-1">Solo lectura</span>
+                                {% else %}
+                                    <span class="badge bg-primary ms-1">Local</span>
+                                {% endif %}
+                            </td>
+                            <td class="small">{{ liq.fecha_liquidacion|date:"d/m/Y h:i A" }}</td>
+                            <td class="small">
+                                {{ liq.viaje.ruta.nombre }}
+                                <div class="text-muted">{{ liq.viaje.fecha|date:"d/m/Y" }} {{ liq.viaje.hora|time:"h:i A" }}</div>
+                            </td>
+                            <td class="small">{{ liq.bus.numero_bus|default:"—" }} ({{ liq.bus.placa }})</td>
+                            <td class="text-end font-monospace">${{ liq.total_bruto_usd|floatformat:2 }}</td>
+                            <td class="text-end font-monospace fw-bold text-success">${{ liq.neto_a_pagar_usd|floatformat:2 }}</td>
+                            <td>
+                                {% if liq.estado == 'anulada' %}
+                                    <span class="badge bg-danger">Anulada</span>
+                                {% else %}
+                                    <span class="badge bg-success">Activa</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                <a href="{% url 'core:taquilla_liquidacion_detalle' liq.id %}" class="btn btn-sm btn-outline-primary">
+                                    <i class="bi bi-eye"></i> Ver Acta
+                                </a>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="9" class="text-center text-muted py-4">
+                                No se encontraron liquidaciones con los filtros seleccionados.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

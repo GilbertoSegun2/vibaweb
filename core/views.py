@@ -763,6 +763,30 @@ def pasajeros(request, viaje_id):
                 }
             else:
                 request.session.pop('empresa_data', None)
+            
+            acepto_lopnna = request.POST.get('acepto_lopnna') == '1'
+            if not acepto_lopnna:
+                messages.error(request, "Debe aceptar la declaración LOPNNA para continuar con la compra.")
+                return render(request, 'pasajeros.html', {
+                    'viaje': viaje,
+                    'formularios': formularios,
+                    'cantidad': asientos.count(),
+                    'total_usd': (tarifa.monto_usd + valor_seguro) * asientos.count(),
+                    'tarifa': tarifa,
+                    'seguro': valor_seguro,
+                    'segundos_restantes': segundos_restantes,
+                    'expiracion_iso': (timezone.now() + timedelta(seconds=segundos_restantes)).isoformat(),
+                    'minutos_reserva': minutos,
+                    'cliente': cliente,
+                    'origen_nombre': Oficina.objects.filter(id=origen_id).values_list('nombre', flat=True).first() if origen_id else None,
+                    'destino_nombre': Oficina.objects.filter(id=destino_id).values_list('nombre', flat=True).first() if destino_id else None,
+                    'lopnna_aceptado': False,
+                })
+
+            request.session['lopnna_data'] = {
+                'acepto_lopnna': True,
+                'fecha_aceptacion_lopnna': timezone.now().isoformat(),
+            }
 
             return redirect('core:seleccionar_metodo_pago', viaje_id=viaje.id)
     else:
@@ -822,7 +846,14 @@ def pasajeros(request, viaje_id):
         'cliente': cliente,
         'origen_nombre': origen_nombre,
         'destino_nombre': destino_nombre,
+        'lopnna_aceptado': bool((request.session.get('lopnna_data') or {}).get('acepto_lopnna')),
     })
+
+def _obtener_ip_cliente(request):
+    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+    if x_forwarded_for:
+        return x_forwarded_for.split(',')[0].strip()
+    return request.META.get('REMOTE_ADDR')
 
 @login_required
 def pago(request, viaje_id):
@@ -871,6 +902,27 @@ def pago(request, viaje_id):
     if not cliente:
         messages.error(request, "Estimado cliente: para continuar con la compra, primero debe completar los datos de su perfil.")
         return redirect('core:perfil')
+        
+    # ⭐ Validar y recuperar datos de la declaración LOPNNA
+    lopnna_data = request.session.get('lopnna_data') or {}
+    acepto_lopnna_sesion = bool(lopnna_data.get('acepto_lopnna'))
+
+    if not acepto_lopnna_sesion:
+        messages.warning(request, "Debe aceptar los requisitos de viaje para niños, niñas y adolescentes (LOPNNA) antes de continuar con el pago.")
+        return redirect('core:pasajeros', viaje_id=viaje.id)
+
+    fecha_lopnna_str = lopnna_data.get('fecha_aceptacion_lopnna')
+    if fecha_lopnna_str:
+        try:
+            # Si viene como string ISO desde la sesión
+            fecha_lopnna = timezone.datetime.fromisoformat(fecha_lopnna_str)
+            if timezone.is_naive(fecha_lopnna):
+                fecha_lopnna = timezone.make_aware(fecha_lopnna)
+        except (ValueError, TypeError):
+            fecha_lopnna = timezone.now()
+    else:
+        fecha_lopnna = timezone.now()
+        
     pasajeros_data = request.session.get('pasajeros_data', [])
     if not pasajeros_data:
         messages.warning(request, "No hay datos de pasajeros. Completa el formulario primero.")
@@ -930,7 +982,13 @@ def pago(request, viaje_id):
             monto_excedente = diferencia if diferencia > Decimal('0.01') else Decimal('0')
             confirmar = request.POST.get('confirmar_diferencia')
             if (abs(diferencia) > Decimal('0.01')) and not confirmar:
-                return render(request, 'pago.html', {'viaje': viaje, 'form': form, 'cantidad': cantidad, 'total_usd': total_usd, 'total_bs': total_bs, 'tasa_bcv': tasa_bcv, 'datos_cuenta': datos_cuenta, 'minutos_reserva': minutos, 'tarifa': tarifa, 'monto_pagado': monto_pagado, 'diferencia': diferencia, 'monto_faltante': monto_faltante, 'monto_excedente': monto_excedente, 'mostrar_aviso': True, 'origen_nombre': origen_nombre, 'destino_nombre': destino_nombre, 'expiracion_iso': expiracion_iso})
+                return render(request, 'pago.html', {'viaje': viaje, 'form': form, 'cantidad': cantidad, 
+                'total_usd': total_usd, 'total_bs': total_bs, 'tasa_bcv': tasa_bcv, 'datos_cuenta': datos_cuenta, 
+                'minutos_reserva': minutos, 'tarifa': tarifa, 'monto_pagado': monto_pagado, 'diferencia': diferencia, 
+                'monto_faltante': monto_faltante, 'monto_excedente': monto_excedente, 'mostrar_aviso': True, 
+                'origen_nombre': origen_nombre, 'destino_nombre': destino_nombre, 
+                'expiracion_iso': expiracion_iso,
+                'fecha_aceptacion_lopnna': fecha_lopnna.strftime('%d/%m/%Y %H:%M'),})
 
             empresa_data = request.session.get('empresa_data') or {}
             a_nombre_empresa = bool(empresa_data.get('a_nombre_empresa'))
@@ -954,6 +1012,10 @@ def pago(request, viaje_id):
                     a_nombre_empresa=a_nombre_empresa,
                     empresa_rif=empresa_rif,
                     empresa_nombre=empresa_nombre,
+                    acepto_lopnna=True,
+                    fecha_aceptacion_lopnna=fecha_lopnna,
+                    ip_aceptacion_lopnna=_obtener_ip_cliente(request),
+                    usuario_aceptacion_lopnna=request.user,
                 )
                 
                 observacion = ''
@@ -997,6 +1059,7 @@ def pago(request, viaje_id):
             request.session.pop('viaje_id', None)
             request.session.pop('asientos_seleccionados', None)
             request.session.pop('empresa_data', None)
+            request.session.pop('lopnna_data', None)
             messages.success(request, "¡Pago registrado! Tu compra está pendiente de verificación.")
             return redirect('core:confirmacion', transaccion_id=transaccion.id)
     else:
@@ -1017,6 +1080,7 @@ def pago(request, viaje_id):
         'origen_nombre': origen_nombre,
         'destino_nombre': destino_nombre,
         'expiracion_iso': expiracion_iso,
+        'fecha_aceptacion_lopnna': fecha_lopnna.strftime('%d/%m/%Y %H:%M'),
     })
 
 @login_required
@@ -1707,7 +1771,7 @@ def taquilla_cobrar(request, viaje_id):
             pagos_lista = json.loads(pagos_json)
         except json.JSONDecodeError:
             pagos_lista = []
-            
+
         if not pagos_lista:
             messages.error(request, "Debe registrar al menos un pago.")
             return redirect(url_reintento)
@@ -1804,6 +1868,33 @@ def taquilla_cobrar(request, viaje_id):
                         ),
                         observacion=b['observacion'],
                     )
+
+                    cedula_limpia = (b['cedula'] or '').strip().upper()
+                    nombre_limpio = (b['nombre'] or '').strip()
+                    telefono_limpio = (b['telefono'] or '').strip()
+
+                    if cedula_limpia:
+                        cliente_existente = (
+                            Cliente.objects.select_related('user')
+                            .filter(cedula__iexact=cedula_limpia)
+                            .first()
+                        )
+                        if cliente_existente:
+                            if telefono_limpio and cliente_existente.telefono != telefono_limpio:
+                                cliente_existente.telefono = telefono_limpio
+                                cliente_existente.save(update_fields=['telefono'])
+
+                            if nombre_limpio and cliente_existente.user:
+                                partes_nombre = nombre_limpio.split(None, 1)
+                                nuevo_first = partes_nombre[0][:150]
+                                nuevo_last = (partes_nombre[1] if len(partes_nombre) > 1 else '')[:150]
+                                if (
+                                    cliente_existente.user.first_name != nuevo_first
+                                    or cliente_existente.user.last_name != nuevo_last
+                                ):
+                                    cliente_existente.user.first_name = nuevo_first
+                                    cliente_existente.user.last_name = nuevo_last
+                                    cliente_existente.user.save(update_fields=['first_name', 'last_name'])
 
                 minutos_auto = int(obtener_parametro('202', default=15))
                 ahora = timezone.localtime(timezone.now())
@@ -3876,7 +3967,13 @@ def taquilla_anular_liquidacion(request, liquidacion_id):
         messages.error(request, "No tiene permisos.")
         return redirect('core:inicio')
 
-    liquidacion = get_object_or_404(Liquidacion, id=liquidacion_id, oficina_liquidacion=empleado.oficina)
+    liquidacion = get_object_or_404(Liquidacion, id=liquidacion_id)
+    if liquidacion.oficina_liquidacion_id != empleado.oficina_id and not request.user.is_superuser:
+        messages.error(
+            request,
+            "Modo solo lectura: esta liquidación pertenece a otra oficina y no puede anularse desde aquí."
+        )
+        return redirect('core:taquilla_liquidacion_detalle', liquidacion.id)
 
     if liquidacion.estado == 'anulada':
         messages.warning(request, "Esta liquidación ya está anulada.")
@@ -4459,7 +4556,13 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         messages.error(request, "No tiene permisos.")
         return redirect('core:inicio')
 
-    liquidacion = get_object_or_404(Liquidacion, id=liquidacion_id, oficina_liquidacion=empleado.oficina)
+    liquidacion = get_object_or_404(Liquidacion, id=liquidacion_id)
+    # ⭐ Lógica de solo lectura para liquidaciones ajenas
+    es_solo_lectura = (
+		liquidacion.oficina_liquidacion_id != empleado.oficina_id
+		and not request.user.is_superuser
+		and not (hasattr(request.user, 'usuarioempresa') and request.user.usuarioempresa.rol in ['admin', 'supervisor'])
+	)
     gastos = liquidacion.gastos.all().order_by('tipo', 'id')
 
     boletos = _filtrar_boletos_parametro_206(
@@ -4647,6 +4750,7 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'total_nota_seguro_pct_usd': total_nota_seguro_pct_usd,
         'total_gastos_despues_normales_usd': total_gastos_despues_normales_usd,
         'total_pasajeros_listin': total_pasajeros_listin,
+        'es_solo_lectura': es_solo_lectura,
     })
 
     
@@ -5054,4 +5158,63 @@ def taquilla_reimprimir_boleto(request):
 
     return render(request, 'taquilla/reimprimir_boleto.html', {
         'rif_empresa': rif_empresa,
+    })
+
+@login_required
+@empleado_requerido()
+def taquilla_liquidaciones_lista(request):
+    try:
+        empleado = request.user.usuarioempresa
+    except UsuarioEmpresa.DoesNotExist:
+        messages.error(request, "No tiene permisos.")
+        return redirect('core:inicio')
+
+    oficina_id = (request.GET.get('oficina') or '').strip()
+    fecha_str = (request.GET.get('fecha') or '').strip()
+    numero_q = (request.GET.get('numero') or '').strip()
+    bus_q = (request.GET.get('bus') or '').strip()
+    estado_q = (request.GET.get('estado') or '').strip()
+
+    qs = (
+        Liquidacion.objects.select_related(
+            'viaje', 'viaje__ruta', 'bus', 'oficina_liquidacion', 'dueno', 'liquidado_por'
+        )
+        .order_by('-fecha_liquidacion', '-id')
+    )
+
+    if oficina_id:
+        qs = qs.filter(oficina_liquidacion_id=oficina_id)
+
+    if fecha_str:
+        qs = qs.filter(fecha_liquidacion__date=fecha_str)
+
+    if numero_q:
+        qs = qs.filter(numero_liquidacion__icontains=numero_q)
+
+    if bus_q:
+        qs = qs.filter(
+            Q(bus__numero_bus__icontains=bus_q) | Q(bus__placa__icontains=bus_q)
+        )
+
+    if estado_q in ['activa', 'anulada']:
+        qs = qs.filter(estado=estado_q)
+
+    liquidaciones = list(qs[:150])
+    for liq in liquidaciones:
+        liq.es_solo_lectura = (
+            liq.oficina_liquidacion_id != empleado.oficina_id
+            and not request.user.is_superuser
+        )
+
+    oficinas = Oficina.objects.filter(activa=True).order_by('nombre')
+
+    return render(request, 'taquilla/liquidaciones_lista.html', {
+        'empleado': empleado,
+        'liquidaciones': liquidaciones,
+        'oficinas': oficinas,
+        'filtro_oficina': oficina_id,
+        'filtro_fecha': fecha_str,
+        'filtro_numero': numero_q,
+        'filtro_bus': bus_q,
+        'filtro_estado': estado_q,
     })

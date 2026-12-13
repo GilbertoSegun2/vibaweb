@@ -110,6 +110,7 @@ urlpatterns = [
     path('taquilla/api/buscar-bus/', views.api_buscar_bus, name='api_buscar_bus'),
     path('taquilla/api/crear-gasto/', views.api_crear_tipo_gasto, name='api_crear_tipo_gasto'),
     path('taquilla/api/marcar-no-show/', views.api_marcar_no_show, name='api_marcar_no_show'),
+    path('taquilla/liquidaciones/', views.taquilla_liquidaciones_lista, name='taquilla_liquidaciones_lista'),
 
     # ============================================================
     # UTILIDADES Y APIS

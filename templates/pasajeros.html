@@ -100,6 +100,24 @@
                 </div>
             </div>
             
+            <!-- DECLARACIÓN Y ACEPTACIÓN EXPRESA LOPNNA -->
+            <div class="card mb-3 shadow-sm border-warning">
+                <div class="card-body">
+                    <div class="form-check">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               name="acepto_lopnna"
+                               id="id_acepto_lopnna"
+                               value="1"
+                               {% if lopnna_aceptado %}checked{% endif %}
+                               required>
+                        <label class="form-check-label small" style="color: #003366;" for="id_acepto_lopnna">
+                            <strong>Declaración LOPNNA:</strong> Declaro bajo fe de juramento que conozco y cumpliré las normativas de protección de niños, niñas y adolescentes (LOPNNA) para el traslado terrestre, contando con los documentos de identidad y permisos de viaje exigidos por ley al momento del embarque.
+                        </label>
+                    </div>
+                </div>
+            </div>
+            
             <div class="text-center mt-4 mb-4">
                 <button type="submit" class="btn btn-primary btn-lg px-5" style="background-color: #003366; border-color: #003366;">
                     <i class="bi bi-arrow-right-circle"></i> Continuar al Pago

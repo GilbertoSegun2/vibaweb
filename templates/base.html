@@ -134,6 +134,11 @@
                                     </a>
                                 </li>
                                 <li>
+                                    <a class="dropdown-item" href="{% url 'core:taquilla_liquidaciones_lista' %}">
+                                        <i class="bi bi-journal-text me-1"></i> Ver Liquidaciones
+                                    </a>
+                                </li>
+                                <li>
                                     <a class="dropdown-item" href="{% url 'core:taquilla_tickets_maleta' %}">
                                         <i class="bi bi-suitcase-lg me-1"></i> Tickets de Maleta
                                     </a>
@@ -233,6 +238,28 @@
     </main>
 
     {% block printable_extra %}{% endblock %}
+    
+    <!-- ============================================================ -->
+    <!-- MODAL DE INSTRUCCIONES PARA INSTALAR PWA                     -->
+    <!-- ============================================================ -->
+    <div class="modal fade" id="modalInstalarPWA" tabindex="-1" aria-labelledby="modalInstalarPWALabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header text-white" style="background: linear-gradient(90deg, {{ navbar_color_1|default:'#003366' }}, {{ navbar_color_2|default:'#0055aa' }});">
+                    <h5 class="modal-title fw-bold" id="modalInstalarPWALabel">
+                        <i class="bi bi-download me-2"></i>Instalar Viba-Web
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body" id="modal-pwa-instrucciones">
+                    <!-- Se rellena dinámicamente según dispositivo/navegador -->
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-primary btn-sm px-4" data-bs-dismiss="modal">Entendido</button>
+                </div>
+            </div>
+        </div>
+    </div>
     
     <!-- ============================================================ -->
     <!-- PIE DE PÁGINA                                                -->
@@ -492,6 +519,8 @@
         let promptDiferido = null;
         const botonLi = document.getElementById('btn-instalar-pwa-li');
         const boton = document.getElementById('btn-instalar-pwa');
+        const contenedorInstrucciones = document.getElementById('modal-pwa-instrucciones');
+        const modalEl = document.getElementById('modalInstalarPWA');
 
         function mostrarBotonDescarga() {
             if (!botonLi) return;
@@ -505,9 +534,96 @@
             botonLi.style.display = 'none';
         }
 
-        const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+        function obtenerInstruccionesDispositivo() {
+            const ua = navigator.userAgent || '';
+            const esIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+            const esAndroid = /Android/i.test(ua);
+            const esSamsungBrowser = /SamsungBrowser/i.test(ua);
+            const esEdge = /Edg/i.test(ua);
+            const esFirefox = /Firefox|FxiOS/i.test(ua);
+            const esMac = /Macintosh|Mac OS X/i.test(ua) && !esIOS;
 
-        // 1. VERIFICAR SI YA ESTÁ CORRIENDO COMO APP INSTALADA O MARCADA EN ESTE DISPOSITIVO
+            if (esIOS) {
+                if (esFirefox || /CriOS/.test(ua)) {
+                    return `
+                        <p class="small text-muted mb-2">En iPhone o iPad, la instalación desde el inicio se realiza mejor desde <strong>Safari</strong>:</p>
+                        <ol class="small mb-0 ps-3">
+                            <li class="mb-1">Abre esta misma dirección en <strong>Safari</strong>.</li>
+                            <li class="mb-1">Toca el botón <strong>Compartir</strong> (<i class="bi bi-box-arrow-up"></i>).</li>
+                            <li class="mb-1">Selecciona <strong>Agregar a inicio</strong> / <strong>Añadir a pantalla de inicio</strong>.</li>
+                            <li>Confirma tocando <strong>Agregar</strong> arriba a la derecha.</li>
+                        </ol>
+                    `;
+                }
+                return `
+                    <p class="small text-muted mb-2">Para instalar <strong>Viba-Web</strong> en tu iPhone o iPad:</p>
+                    <ol class="small mb-0 ps-3">
+                        <li class="mb-1">Toca el botón <strong>Compartir</strong> (<i class="bi bi-box-arrow-up"></i>) en la barra del navegador.</li>
+                        <li class="mb-1">Desliza y elige <strong>Agregar a inicio</strong> (o <em>Añadir a pantalla de inicio</em>).</li>
+                        <li>Toca <strong>Agregar</strong> en la esquina superior derecha.</li>
+                    </ol>
+                `;
+            }
+
+            if (esAndroid) {
+                if (esSamsungBrowser) {
+                    return `
+                        <p class="small text-muted mb-2">Para instalar <strong>Viba-Web</strong> en Samsung Internet:</p>
+                        <ol class="small mb-0 ps-3">
+                            <li class="mb-1">Toca el menú (<strong>≡</strong>) en la esquina inferior derecha.</li>
+                            <li class="mb-1">Selecciona <strong>Agregar página a</strong> y luego <strong>Pantalla de inicio</strong>.</li>
+                            <li>Confirma para tener el acceso directo en tu teléfono.</li>
+                        </ol>
+                    `;
+                }
+                if (esFirefox) {
+                    return `
+                        <p class="small text-muted mb-2">Para instalar <strong>Viba-Web</strong> en Firefox (Android):</p>
+                        <ol class="small mb-0 ps-3">
+                            <li class="mb-1">Toca el menú de tres puntos (<strong>⋮</strong>).</li>
+                            <li class="mb-1">Selecciona <strong>Instalar</strong> o <strong>Agregar a pantalla principal</strong>.</li>
+                            <li>Confirma la creación del ícono en tu dispositivo.</li>
+                        </ol>
+                    `;
+                }
+                return `
+                    <p class="small text-muted mb-2">Para instalar <strong>Viba-Web</strong> en tu dispositivo Android:</p>
+                    <ol class="small mb-0 ps-3">
+                        <li class="mb-1">Toca el menú de tres puntos (<strong>⋮</strong>) arriba a la derecha.</li>
+                        <li class="mb-1">Selecciona <strong>Instalar aplicación</strong> o <strong>Agregar a la pantalla principal</strong>.</li>
+                        <li>Confirma tocando <strong>Instalar</strong>.</li>
+                    </ol>
+                `;
+            }
+
+            const nombreEquipo = esMac ? 'Mac' : 'PC / Windows';
+            if (esEdge) {
+                return `
+                    <p class="small text-muted mb-2">Para instalar <strong>Viba-Web</strong> en Microsoft Edge (${nombreEquipo}):</p>
+                    <ol class="small mb-0 ps-3">
+                        <li class="mb-1">Haz clic en el menú de tres puntos (<strong>⋯</strong>) arriba a la derecha.</li>
+                        <li class="mb-1">Ve a <strong>Aplicaciones</strong> y selecciona <strong>Instalar este sitio como una aplicación</strong>.</li>
+                        <li>Confirma en <strong>Instalar</strong>.</li>
+                    </ol>
+                `;
+            }
+
+            return `
+                <p class="small text-muted mb-2">Para instalar <strong>Viba-Web</strong> en tu ${nombreEquipo}:</p>
+                <ol class="small mb-0 ps-3">
+                    <li class="mb-1">Abre el menú del navegador (<strong>⋮</strong> arriba a la derecha) o el ícono de instalación en la barra de direcciones.</li>
+                    <li class="mb-1">Elige <strong>Instalar Viba-Web</strong>, <strong>Instalar aplicación</strong> o <em>Guardar y compartir → Instalar página como app</em>.</li>
+                    <li>Confirma para abrirla en su propia ventana.</li>
+                </ol>
+            `;
+        }
+
+        function abrirModalInstrucciones() {
+            if (!contenedorInstrucciones || !modalEl || typeof bootstrap === 'undefined') return;
+            contenedorInstrucciones.innerHTML = obtenerInstruccionesDispositivo();
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+
         const yaInstaladaStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
         const yaInstaladaLocalStorage = localStorage.getItem('viba_app_instalada') === 'true';
 
@@ -516,10 +632,8 @@
             return;
         }
 
-        // 2. MOSTRAR BOTÓN EN DISPOSITIVOS NO INSTALADOS (incluye portátil/incógnito)
         mostrarBotonDescarga();
 
-        // Capturar evento nativo de instalación cuando el navegador lo ofrezca
         window.addEventListener('beforeinstallprompt', function(e) {
             e.preventDefault();
             promptDiferido = e;
@@ -528,12 +642,8 @@
 
         function instalarApp(e) {
             e.preventDefault();
-            if (esIOS) {
-                alert('📱 Para instalar Viba-Web en tu iPhone o iPad:\n\n1. Toca el botón "Compartir" (el cuadro con la flecha hacia arriba).\n\n2. Desliza hacia abajo y selecciona "Añadir a pantalla de inicio".\n\n3. Toca "Añadir" en la esquina superior derecha.');
-                return;
-            }
             if (!promptDiferido) {
-                alert('💻 Para instalar la app:\n\nAbre el menú del navegador (los tres puntos arriba a la derecha) y selecciona "Instalar Viba-Web", "Instalar aplicación" o "Guardar y compartir -> Instalar página como app".');
+                abrirModalInstrucciones();
                 return;
             }
             promptDiferido.prompt();
@@ -541,6 +651,8 @@
                 if (choiceResult.outcome === 'accepted') {
                     localStorage.setItem('viba_app_instalada', 'true');
                     ocultarBotonDescarga();
+                } else {
+                    abrirModalInstrucciones();
                 }
                 promptDiferido = null;
             });

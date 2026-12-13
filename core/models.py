@@ -535,6 +535,25 @@ class Transaccion(models.Model):
     a_nombre_empresa = models.BooleanField(default=False, verbose_name="A nombre de empresa")
     empresa_rif = models.CharField(max_length=25, blank=True, verbose_name="RIF de la empresa")
     empresa_nombre = models.CharField(max_length=150, blank=True, verbose_name="Nombre de la empresa")
+    
+    # Cumplimiento LOPNNA (compra web)
+    acepto_lopnna = models.BooleanField(
+        default=False,
+        verbose_name="Aceptó declaración LOPNNA"
+    )
+    fecha_aceptacion_lopnna = models.DateTimeField(
+        null=True, blank=True,
+        verbose_name="Fecha y hora de aceptación LOPNNA"
+    )
+    ip_aceptacion_lopnna = models.GenericIPAddressField(
+        null=True, blank=True,
+        verbose_name="IP de aceptación LOPNNA"
+    )
+    usuario_aceptacion_lopnna = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='transacciones_lopnna_aceptadas',
+        verbose_name="Usuario que aceptó LOPNNA"
+    )
 
     class Meta:
         verbose_name = "Transacción"
