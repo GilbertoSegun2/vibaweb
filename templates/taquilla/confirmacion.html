@@ -409,6 +409,7 @@
             </div>
 
             <!-- CÓDIGO QR Y SERIAL -->
+<!--
             <div class="text-center mt-2">
                 <div class="serial-destacado">
                     {{ boleto.numero_boleto }}
@@ -423,6 +424,83 @@
                     {% endif %}
                 </div>
                 <div class="text-small fw-bold" style="margin-top: 2px;">Escanee para abordar</div>
+            </div>
+-->
+
+            <!-- CÓDIGO QR Y SERIAL -->
+            <div class="text-center mt-2">
+                <div class="serial-destacado">
+                    {{ boleto.numero_boleto }}
+                </div>
+                <div class="qr-box">
+                    {% if boleto.imagen_qr %}
+                        <img src="{{ boleto.imagen_qr }}" alt="QR {{ boleto.codigo_qr }}" class="qr-img">
+                    {% else %}
+                        <div style="width: 100px; height: 100px; display: flex; align-items: center; justify-content: center; font-size: 8px; word-break: break-all; padding: 4px;">
+                            {{ boleto.codigo_qr }}
+                        </div>
+                    {% endif %}
+                </div>
+                <div class="text-small fw-bold" style="margin-top: 2px;">Escanee para abordar</div>
+
+                <!-- REPETICIÓN DE DATOS DEL PRIMER TALÓN JUNTO AL QR -->
+                <div class="text-start mt-1 pt-1" style="border-top: 1px dashed #000;">
+                    <div class="text-small">
+                        <strong>Pasajero:</strong> {{ boleto.pasajero_nombre|lower|title }}
+                    </div>
+                    <div class="text-small">
+                        <strong>C.I / R.I.F:</strong> {{ boleto.pasajero_cedula|upper }}
+                    </div>
+                    <div class="text-small">
+                        <strong>Destino:</strong> {{ boleto.origen_nombre|upper }} → {{ boleto.destino_nombre|upper }}
+                    </div>
+
+                    <table style="width: 100%; margin-top: 3px; border-collapse: collapse;">
+                        <tr>
+                            <td class="text-small">Valor:</td>
+                            <td class="text-end text-small fw-bold">${{ boleto.tarifa_original_usd|floatformat:2 }}</td>
+                        </tr>
+                        {% if boleto.monto_descuento_usd > 0 %}
+                        <tr>
+                            <td class="text-small">Descuento:</td>
+                            <td class="text-end text-small fw-bold">-${{ boleto.monto_descuento_usd|floatformat:2 }}</td>
+                        </tr>
+                        <tr>
+                            <td class="text-small">Subtotal tras desc.:</td>
+                            <td class="text-end text-small fw-bold">${{ boleto.monto_tarifa_usd|floatformat:2 }}</td>
+                        </tr>
+                        {% endif %}
+                        {% if boleto.monto_seguro_usd > 0 %}
+                        <tr>
+                            <td class="text-small">Seguro:</td>
+                            <td class="text-end text-small fw-bold">${{ boleto.monto_seguro_usd|floatformat:2 }}</td>
+                        </tr>
+                        {% endif %}
+                        {% if boleto.comision_pistero_usd > 0 %}
+                        <tr>
+                            <td class="text-small">Vale pie (Pistero):</td>
+                            <td class="text-end text-small fw-bold">${{ boleto.comision_pistero_usd|floatformat:2 }}</td>
+                        </tr>
+                        {% endif %}
+                        <tr style="border-top: 1px solid #000;">
+                            <td class="text-small fw-bold">TOTAL A PAGAR:</td>
+                            <td class="text-end text-small fw-bold">${{ boleto.monto_total_usd|floatformat:2 }}</td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" class="text-end text-small fw-bold">Bs. {{ boleto.monto_total_bs|floatformat:2 }}</td>
+                        </tr>
+                    </table>
+
+                    <div class="text-small mt-1">
+                        <strong>Forma de Pago:</strong>
+                        {% for pago in pagos %}
+                            <div style="margin-left: 3px;">
+                                • <strong>{{ pago.get_metodo_display }}:</strong> Bs. {{ pago.monto_bs|floatformat:2 }}
+                                {% if pago.referencia %}<span class="ref-pago" style="font-size: 8.5px;"> (Ref: {{ pago.referencia }})</span>{% endif %}
+                            </div>
+                        {% endfor %}
+                    </div>
+                </div>
             </div>
 
             <!-- PIE COMPACTO DEL BOLETO -->
