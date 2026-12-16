@@ -543,7 +543,8 @@ def logout_view(request):
     request.session.pop('reserva_inicio', None)
     request.session.pop('login_inicio', None)
     
-    logout(request)
+    # ~ logout(request)
+    auth_logout(request)
     request.session['logout_reciente'] = True
     response = redirect('core:inicio')
     response.status_code = 303
@@ -555,7 +556,8 @@ def timeout_logout_view(request):
     if request.user.is_authenticated:
         procesar_liberacion_asientos(request.user)
         SesionActiva.objects.filter(user=request.user).delete()
-        logout(request)
+        # ~ logout(request)
+        auth_logout(request)
         return JsonResponse({'status': 'success'})
     return JsonResponse({'status': 'unauthorized'}, status=401)
 
