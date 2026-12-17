@@ -6,81 +6,256 @@
 {% block extra_css %}
 <style>
     /* ⭐ CONTENEDOR PRINCIPAL DEL BUS (VISTA VERTICAL CLÁSICA PARA CLIENTES) */
-    .mapa-bus { 
-        max-width: 300px; 
-        margin: 0 auto; 
-        background: linear-gradient(180deg, #ffffff 0%, #f4f7fb 100%); 
-        border: 2.5px solid #003366; 
-        border-radius: 22px; 
-        padding: 12px; 
-        position: relative; 
-        box-shadow: 0 10px 24px rgba(0, 51, 102, 0.12), inset 0 0 0 3px #ffffff; 
+    .mapa-bus {
+        max-width: 310px;
+        margin: 0 auto;
+        background: linear-gradient(180deg, #ffffff 0%, #f4f7fb 100%);
+        border: 3.5px solid #9fb3c8;
+        border-radius: 62px 62px 28px 28px;
+        padding: 14px 12px 16px 12px;
+        position: relative;
+        box-shadow: 0 12px 28px rgba(0, 51, 102, 0.14), inset 0 0 0 2px #ffffff;
     }
 
-    /* Frente y Trasera del Bus */
-    .bus-frente { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: linear-gradient(180deg, #e7f0f7 0%, #d2e3f2 100%); border: 2px solid #003366; border-bottom: none; border-radius: 14px 14px 4px 4px; margin-bottom: 0; color: #003366; font-weight: bold; box-shadow: inset 0 -2px 6px rgba(0, 51, 102, 0.12); }
-    .bus-frente__cabina { display: flex; align-items: center; justify-content: center; gap: 4px; background: #ffffff; padding: 5px 9px; border-radius: 18px; border: 2px solid #003366; box-shadow: 0 2px 4px rgba(0, 51, 102, 0.2); font-size: 1.1rem; color: #003366; }
-    .bus-frente__label { flex: 1; text-align: center; font-size: 0.82rem; letter-spacing: 1.3px; color: #003366; font-weight: 800; }
-    
-    .bus-trasero { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; background: linear-gradient(180deg, #d2e3f2 0%, #e7f0f7 100%); border: 2px solid #003366; border-top: none; border-radius: 4px 4px 14px 14px; margin-top: 0; box-shadow: inset 0 2px 6px rgba(0, 51, 102, 0.12); }
-    .bus-trasero__luz { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, #ff6b6b, #dc3545 60%, #8b0000); box-shadow: 0 0 8px rgba(220, 53, 69, 0.75); animation: parpadeoLuz 2s infinite ease-in-out; }
-    .bus-trasero__label { flex: 1; text-align: center; color: #003366; font-size: 0.82rem; font-weight: 800; letter-spacing: 1.3px; display: flex; align-items: center; justify-content: center; gap: 6px; }
-    @keyframes parpadeoLuz { 0%, 100% { box-shadow: 0 0 8px rgba(220, 53, 69, 0.75); } 50% { box-shadow: 0 0 13px rgba(220, 53, 69, 0.95); } }
+    /* Orillos laterales / retrovisores en vista vertical */
+    .mapa-bus::before,
+    .mapa-bus::after {
+        content: "";
+        position: absolute;
+        top: 66px;
+        width: 6px;
+        height: 28px;
+        background: #829ab1;
+        border-radius: 4px;
+    }
+    .mapa-bus::before { left: -9px; }
+    .mapa-bus::after { right: -9px; }
+
+    /* Frente y Trasera del Bus (gris tipo referencia) */
+    .bus-frente {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 14px 10px 14px;
+        background: linear-gradient(180deg, #c7ccd1 0%, #aeb4bb 100%);
+        border: 2px solid #8e959c;
+        border-radius: 46px 46px 10px 10px;
+        margin-bottom: 12px;
+        color: #003366;
+        font-weight: bold;
+        box-shadow: inset 0 -2px 6px rgba(0, 0, 0, 0.12);
+    }
+
+    /* Luces delanteras rojas por fuera */
+    .bus-frente::before,
+    .bus-frente::after {
+        content: "";
+        position: absolute;
+        top: -8px;
+        width: 28px;
+        height: 9px;
+        background: #ffda03;
+        border-radius: 10px;
+        box-shadow: 0 0 6px rgba(220, 53, 69, 0.45);
+        z-index: 3;
+    }
+    .bus-frente::before { left: 10px; transform: rotate(-22deg); }
+    .bus-frente::after { right: 10px; transform: rotate(22deg); }
+
+    .bus-frente__cabina {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        background: #ffffff;
+        padding: 5px 9px;
+        border-radius: 16px;
+        border: 2px solid #8e959c;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+        font-size: 1.1rem;
+        color: #003366;
+        z-index: 1;
+    }
+    .bus-frente__label {
+        flex: 1;
+        text-align: center;
+        font-size: 0.8rem;
+        letter-spacing: 1.3px;
+        color: #003366;
+        font-weight: 800;
+        z-index: 1;
+    }
+
+    .bus-trasero {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        background: linear-gradient(180deg, #c7ccd1 0%, #aeb4bb 100%);
+        border: 2px solid #8e959c;
+        border-radius: 10px 10px 18px 18px;
+        margin-top: 14px;
+        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.12);
+    }
+
+    /* Luces traseras amarillas por fuera */
+    .bus-trasero::before,
+    .bus-trasero::after {
+        content: "";
+        position: absolute;
+        bottom: -7px;
+        width: 28px;
+        height: 8px;
+        background: #dc3545;
+        border-radius: 8px;
+        box-shadow: 0 0 7px rgba(255, 218, 3, 0.7);
+        z-index: 3;
+    }
+    .bus-trasero::before { left: 12px; }
+    .bus-trasero::after { right: 12px; }
+
+    /* Ocultamos las luces interiores antiguas para que no se dupliquen */
+    .bus-trasero__luz { display: none; }
+
+    .bus-trasero__label {
+        flex: 1;
+        text-align: center;
+        color: #003366;
+        font-size: 0.8rem;
+        font-weight: 800;
+        letter-spacing: 1.3px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+    }
 
     /* Títulos de Piso */
-    .piso-titulo { text-align: center; font-weight: 800; color: #ffffff; background: linear-gradient(90deg, #003366 0%, #004a99 50%, #003366 100%); padding: 7px 10px; border-radius: 8px; margin: 12px 4px 8px 4px; font-size: 0.8rem; letter-spacing: 1.6px; box-shadow: 0 2px 6px rgba(0, 51, 102, 0.25); }
+    .piso-titulo {
+        text-align: center;
+        font-weight: 800;
+        color: #ffffff;
+        background: linear-gradient(90deg, #003366 0%, #004a99 50%, #003366 100%);
+        padding: 7px 10px;
+        border-radius: 8px;
+        margin: 12px 4px 8px 4px;
+        font-size: 0.8rem;
+        letter-spacing: 1.6px;
+        box-shadow: 0 2px 6px rgba(0, 51, 102, 0.25);
+    }
 
     /* Filas de Asientos */
     .fila-asientos { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 8px; padding: 0; }
     .pasillo { width: 25px; min-width: 25px; }
 
-    /* ⭐ BOTONES DE ASIENTOS (DISEÑO PREMIUM) ⭐ */
+    /* ⭐ BUTACAS CON RELIEVE (TUS COLORES ORIGINALES INTACTOS) ⭐ */
     .asiento {
         width: 44px;
         height: 44px;
-        border-radius: 10px 10px 8px 8px;
+        border-radius: 9px 9px 11px 11px;
         border: 2px solid #ced4da;
+        border-bottom: 5px solid #adb5bd;
         background: #ffffff;
         color: #495057;
         font-size: 0.9rem;
         font-weight: 800;
         cursor: pointer;
-        transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+        transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, border-bottom-width 0.14s ease;
         display: flex;
         align-items: center;
         justify-content: center;
         padding: 0;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.06);
+        box-shadow: 0 2px 4px rgba(0,0,0,0.07);
     }
-    
-    .asiento:hover:not(:disabled) { 
+
+    .asiento:hover:not(:disabled) {
         transform: translateY(-2px);
         box-shadow: 0 4px 9px rgba(0, 51, 102, 0.18);
         border-color: #003366;
     }
-
-    /* Estados de los Asientos */
-    .asiento.disponible { background: #d1e7dd; color: #0f5132; border-color: #198754; }
-    .asiento.disponible:hover:not(:disabled) { background: #badbcc; border-color: #146c43; }
-    .asiento.seleccionado { background: #ffc107; color: #000; border-color: #e0a800; box-shadow: 0 0 0 3px rgba(255, 193, 7, 0.4); }
-    .asiento.vendido { background: #f8d7da; color: #842029; border-color: #dc3545; cursor: not-allowed; }
-    .asiento.reservado { background: #ffe5d0; color: #984c0c; border-color: #fd7e14; cursor: not-allowed; }
-    .asiento.pendiente_verificacion { background: #e2d9f3; color: #432874; border-color: #6f42c1; cursor: not-allowed; }
-    .asiento.bloqueado { background: #e2e3e5; color: #41464b; border-color: #6c757d; cursor: not-allowed; }
-    
-    /* ⭐ Asiento Abordado (Chequeado) - Azul Oscuro con letras blancas */
-    .asiento.usado { 
-        background: #003366; 
-        color: #ffffff; 
-        border-color: #001a33; 
-        cursor: not-allowed; 
-        text-decoration: underline; 
-        font-weight: 900; 
+    .asiento:active:not(:disabled) {
+        transform: translateY(2px);
+        border-bottom-width: 2px;
     }
-    
-    /* Asientos Especiales (Baño, Escaleras) */
-    .asiento.especial { border-radius: 10px; background: #f8f9fa; border: 2px dashed #adb5bd; color: #adb5bd; font-size: 0.7rem; display: flex; align-items: center; justify-content: center; padding: 0; text-align: center; box-shadow: none; }
 
+    .asiento.disponible {
+        background: #d1e7dd;
+        color: #0f5132;
+        border-color: #198754;
+        border-bottom-color: #146c43;
+    }
+    .asiento.disponible:hover:not(:disabled) {
+        background: #badbcc;
+        border-color: #146c43;
+    }
+
+    .asiento.seleccionado {
+        background: #ffc107;
+        color: #000;
+        border-color: #e0a800;
+        border-bottom-color: #b88600;
+        box-shadow: 0 0 0 3px rgba(255, 193, 7, 0.4);
+    }
+
+    .asiento.vendido {
+        background: #f8d7da;
+        color: #842029;
+        border-color: #dc3545;
+        border-bottom-color: #a71d2a;
+        cursor: not-allowed;
+    }
+
+    .asiento.reservado {
+        background: #ffe5d0;
+        color: #984c0c;
+        border-color: #fd7e14;
+        border-bottom-color: #c95b05;
+        cursor: not-allowed;
+    }
+
+    .asiento.pendiente_verificacion {
+        background: #e2d9f3;
+        color: #432874;
+        border-color: #6f42c1;
+        border-bottom-color: #4e2a8e;
+        cursor: not-allowed;
+    }
+
+    .asiento.bloqueado {
+        background: #e2e3e5;
+        color: #41464b;
+        border-color: #6c757d;
+        border-bottom-color: #495057;
+        cursor: not-allowed;
+    }
+
+    .asiento.usado {
+        background: #003366;
+        color: #ffffff;
+        border-color: #001a33;
+        border-bottom-color: #000d1a;
+        cursor: not-allowed;
+        text-decoration: underline;
+        font-weight: 900;
+    }
+
+    .asiento.especial {
+        border-radius: 10px;
+        background: #f8f9fa;
+        border: 2px dashed #adb5bd;
+        border-bottom: 2px dashed #adb5bd;
+        color: #adb5bd;
+        font-size: 0.7rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        text-align: center;
+        box-shadow: none;
+    }
     /* Leyenda (solo clientes web) */
     .leyenda { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; font-size: 0.8rem; }
     .leyenda-card { max-width: 340px; margin-left: auto; margin-right: auto; }
@@ -98,10 +273,10 @@
     .scroll-hint-flotante .arrow { font-size: 1.1rem; font-weight: bold; animation: scrollHintArrow 1s infinite; }
     @keyframes scrollHintArrow { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(3px); } }
 
-    /* Media Queries para Celulares */
-    @media (max-width: 576px) { 
-        .asiento, .asiento.especial { width: 36px; height: 36px; font-size: 0.75rem; } 
-        .mapa-bus { padding: 8px; } 
+    @media (max-width: 576px) {
+        .asiento { width: 36px; height: 36px; font-size: 0.75rem; border-bottom-width: 4px; }
+        .asiento.especial { width: 36px; height: 36px; font-size: 0.7rem; }
+        .mapa-bus { padding: 10px 8px; border-radius: 48px 48px 22px 22px; }
         .pasillo { width: 15px; min-width: 15px; }
     }
 
@@ -178,7 +353,22 @@
             width: 56px;
             height: 40px;
         }
-
+		
+		.mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente__cabina,
+		.mapa-bus.orientacion-horizontal .bus-frente__cabina {
+			transform: rotate(-90deg);
+			order: 2; /* lo manda al otro extremo del frente */
+			padding: 3px 6px;
+			border-radius: 12px;
+		}
+		
+		/* ⭐ SVG del volante más pequeño en horizontal */
+		.mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente__cabina svg,
+		.mapa-bus.orientacion-horizontal .bus-frente__cabina svg {
+			width: 42px;
+			height: 30px;
+		}
+		
         .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente__label {
             writing-mode: vertical-lr;
             transform: rotate(180deg);
@@ -468,6 +658,125 @@
         border-radius: 4px 4px 14px 14px !important;
         border-top: none !important;
         border-left: 2px solid #003366 !important;
+    }
+    /* ⭐ Ajuste de orillo y curva en modo Horizontal */
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical),
+    .mapa-bus.orientacion-horizontal {
+        border-radius: 56px 26px 26px 56px;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical)::before,
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical)::after,
+    .mapa-bus.orientacion-horizontal::before,
+    .mapa-bus.orientacion-horizontal::after {
+        display: none;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente,
+    .mapa-bus.orientacion-horizontal .bus-frente {
+        border-radius: 42px 10px 10px 42px;
+        margin-bottom: 0;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente::before,
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente::after,
+    .mapa-bus.orientacion-horizontal .bus-frente::before,
+    .mapa-bus.orientacion-horizontal .bus-frente::after {
+        left: 6px;
+        right: auto;
+        width: 8px;
+        height: 24px;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente::before,
+    .mapa-bus.orientacion-horizontal .bus-frente::before {
+        top: 16px;
+        transform: rotate(16deg);
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente::after,
+    .mapa-bus.orientacion-horizontal .bus-frente::after {
+        top: auto;
+        bottom: 16px;
+        transform: rotate(-16deg);
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-trasero,
+    .mapa-bus.orientacion-horizontal .bus-trasero {
+        border-radius: 10px 18px 18px 10px;
+        margin-top: 0;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-trasero__luz,
+    .mapa-bus.orientacion-horizontal .bus-trasero__luz {
+        width: 8px;
+        height: 22px;
+    }
+    /* ============================================================ */
+    /* ⭐ AJUSTES DE SILUETA Y LUCES EN MODO HORIZONTAL             */
+    /* ============================================================ */
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical),
+    .mapa-bus.orientacion-horizontal {
+        border-radius: 56px 26px 26px 56px;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical)::before,
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical)::after,
+    .mapa-bus.orientacion-horizontal::before,
+    .mapa-bus.orientacion-horizontal::after {
+        display: none;
+    }
+
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente,
+    .mapa-bus.orientacion-horizontal .bus-frente {
+        border-radius: 42px 10px 10px 42px;
+        margin-bottom: 0;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-trasero,
+    .mapa-bus.orientacion-horizontal .bus-trasero {
+        border-radius: 10px 18px 18px 10px;
+        margin-top: 0;
+    }
+
+    /* Luces delanteras rojas en el borde izquierdo (horizontal) */
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente::before,
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente::after,
+    .mapa-bus.orientacion-horizontal .bus-frente::before,
+    .mapa-bus.orientacion-horizontal .bus-frente::after {
+        left: -7px;
+        right: auto;
+        top: auto;
+        bottom: auto;
+        width: 9px;
+        height: 26px;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente::before,
+    .mapa-bus.orientacion-horizontal .bus-frente::before {
+        top: 10px;
+        transform: rotate(18deg);
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-frente::after,
+    .mapa-bus.orientacion-horizontal .bus-frente::after {
+        bottom: 10px;
+        transform: rotate(-18deg);
+    }
+
+    /* Luces traseras amarillas en el borde derecho (horizontal) */
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-trasero::before,
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-trasero::after,
+    .mapa-bus.orientacion-horizontal .bus-trasero::before,
+    .mapa-bus.orientacion-horizontal .bus-trasero::after {
+        content: "";
+        position: absolute;
+        right: -7px;
+        left: auto;
+        bottom: auto;
+        width: 8px;
+        height: 26px;
+        background: #dc3545;
+        border-radius: 8px;
+        box-shadow: 0 0 7px rgba(255, 218, 3, 0.7);
+        z-index: 3;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-trasero::before,
+    .mapa-bus.orientacion-horizontal .bus-trasero::before {
+        top: 12px;
+    }
+    .mapa-bus.modo-taquilla:not(.orientacion-vertical) .bus-trasero::after,
+    .mapa-bus.orientacion-horizontal .bus-trasero::after {
+        bottom: 12px;
     }
     {% endif %}
 </style>
