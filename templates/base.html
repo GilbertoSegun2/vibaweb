@@ -173,6 +173,14 @@
                                         <i class="bi bi-building me-1"></i> Por Oficina
                                     </a>
                                 </li>
+                                {% if user.usuarioempresa %}
+								<li>
+									<a class="dropdown-item" href="#" onclick="abrirModalCroquis80mm(); return false;">
+										<i class="bi bi-printer"></i> Imprimir Croquis (80mm)
+									</a>
+								</li>
+								{% endif %}
+								
                                 {% if user.usuarioempresa.rol == 'admin_oficina' or user.is_superuser %}
                                     <li><hr class="dropdown-divider"></li>
                                     <!-- Espacio reservado para futuras opciones de gerencia de oficina -->
@@ -332,6 +340,8 @@
 
     <!-- Bootstrap JS -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    
+    {% include 'core/partials/croquis_80mm.html' %}
     
     <!-- ⭐ MÁSCARA NUMÉRICA ESTILO BANCO (DERECHA A IZQUIERDA) -->
     <script>

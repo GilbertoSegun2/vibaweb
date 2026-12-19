@@ -50,6 +50,11 @@ from .utils import (
     _calcular_comision_boleto_oficina,
     es_expresos_merida,
 )
+from .sms import enviar_sms_compra
+
+
+
+
 # ============================================================
 # FUNCIONES AUXILIARES DE SEGURIDAD Y TRAMOS
 # ============================================================
@@ -856,7 +861,7 @@ def _obtener_ip_cliente(request):
 @login_required
 def pago(request, viaje_id):
     viaje = get_object_or_404(Viaje, id=viaje_id)
-    
+
     compras_web_permitidas = str(obtener_parametro('125', default='Sí')).strip().lower() in (
         'si', 'sí', 'true', '1', 's', 'yes'
     )
@@ -872,16 +877,15 @@ def pago(request, viaje_id):
             )
         messages.info(request, mensaje_bloqueo_web)
         return redirect('core:inicio')
-    
-    
+
     minutos_bloqueo = int(obtener_parametro('184', default=60))
     ahora = timezone.localtime(timezone.now())
     hora_limite = ahora + timedelta(minutes=minutos_bloqueo)
-    
+
     if viaje.fecha == ahora.date() and viaje.hora <= hora_limite.time():
         messages.warning(request, "Apreciado cliente: El tiempo limite de compra Web para esta salida a finalizado.")
         return redirect('core:inicio')
-    
+
     cliente = getattr(request.user, 'cliente', None)
     origen_id = request.session.get('busqueda_origen_id')
     destino_id = request.session.get('busqueda_destino_id')
@@ -900,8 +904,7 @@ def pago(request, viaje_id):
     if not cliente:
         messages.error(request, "Estimado cliente: para continuar con la compra, primero debe completar los datos de su perfil.")
         return redirect('core:perfil')
-        
-    # ⭐ Validar y recuperar datos de la declaración LOPNNA
+
     lopnna_data = request.session.get('lopnna_data') or {}
     acepto_lopnna_sesion = bool(lopnna_data.get('acepto_lopnna'))
 
@@ -912,7 +915,6 @@ def pago(request, viaje_id):
     fecha_lopnna_str = lopnna_data.get('fecha_aceptacion_lopnna')
     if fecha_lopnna_str:
         try:
-            # Si viene como string ISO desde la sesión
             fecha_lopnna = timezone.datetime.fromisoformat(fecha_lopnna_str)
             if timezone.is_naive(fecha_lopnna):
                 fecha_lopnna = timezone.make_aware(fecha_lopnna)
@@ -920,7 +922,7 @@ def pago(request, viaje_id):
             fecha_lopnna = timezone.now()
     else:
         fecha_lopnna = timezone.now()
-        
+
     pasajeros_data = request.session.get('pasajeros_data', [])
     if not pasajeros_data:
         messages.warning(request, "No hay datos de pasajeros. Completa el formulario primero.")
@@ -942,8 +944,10 @@ def pago(request, viaje_id):
                 messages.warning(request, "Tu tiempo de reserva ha expirado. Selecciona de nuevo.")
                 return redirect('core:inicio')
             segundos_restantes = int((expira_en - timezone.now()).total_seconds())
-        except (ValueError, TypeError): segundos_restantes = minutos * 60
-    else: segundos_restantes = minutos * 60
+        except (ValueError, TypeError):
+            segundos_restantes = minutos * 60
+    else:
+        segundos_restantes = minutos * 60
     vence = timezone.now() + timedelta(minutes=minutos)
     asientos.update(reservado_hasta=vence)
     cantidad = len(pasajeros_data)
@@ -951,11 +955,16 @@ def pago(request, viaje_id):
     total_usd = precio_unitario * cantidad
     tasa_bcv = obtener_parametro('107', default=0)
     total_bs = (total_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv else 0
-    datos_cuenta = {'banco': obtener_parametro('120', default=''), 'telefono': obtener_parametro('121', default=''), 'cedula': obtener_parametro('122', default=''), 'cuenta': obtener_parametro('123', default=''), 'titular': obtener_parametro('124', default='')}
-    
+    datos_cuenta = {
+        'banco': obtener_parametro('120', default=''),
+        'telefono': obtener_parametro('121', default=''),
+        'cedula': obtener_parametro('122', default=''),
+        'cuenta': obtener_parametro('123', default=''),
+        'titular': obtener_parametro('124', default=''),
+    }
+
     orden_origen, orden_destino = obtener_ordenes_tramo(viaje, origen_id, destino_id)
 
-    # ⭐ Calcular nombres de origen y destino
     origen_nombre = None
     destino_nombre = None
     if origen_id:
@@ -965,13 +974,13 @@ def pago(request, viaje_id):
         destino_obj = Oficina.objects.filter(id=destino_id).first()
         destino_nombre = destino_obj.nombre if destino_obj else None
 
-    # ⭐ Calcular expiracion_iso
     expiracion_iso = (timezone.now() + timedelta(seconds=segundos_restantes)).isoformat()
 
     if request.method == 'POST':
         datos_post = request.POST.copy()
         monto_str = datos_post.get('monto_pagado_bs', '')
-        if monto_str: datos_post['monto_pagado_bs'] = monto_str.replace('.', '').replace(',', '.')
+        if monto_str:
+            datos_post['monto_pagado_bs'] = monto_str.replace('.', '').replace(',', '.')
         form = PagoWebForm(datos_post, request.FILES)
         if form.is_valid():
             monto_pagado = form.cleaned_data['monto_pagado_bs']
@@ -980,13 +989,15 @@ def pago(request, viaje_id):
             monto_excedente = diferencia if diferencia > Decimal('0.01') else Decimal('0')
             confirmar = request.POST.get('confirmar_diferencia')
             if (abs(diferencia) > Decimal('0.01')) and not confirmar:
-                return render(request, 'pago.html', {'viaje': viaje, 'form': form, 'cantidad': cantidad, 
-                'total_usd': total_usd, 'total_bs': total_bs, 'tasa_bcv': tasa_bcv, 'datos_cuenta': datos_cuenta, 
-                'minutos_reserva': minutos, 'tarifa': tarifa, 'monto_pagado': monto_pagado, 'diferencia': diferencia, 
-                'monto_faltante': monto_faltante, 'monto_excedente': monto_excedente, 'mostrar_aviso': True, 
-                'origen_nombre': origen_nombre, 'destino_nombre': destino_nombre, 
-                'expiracion_iso': expiracion_iso,
-                'fecha_aceptacion_lopnna': fecha_lopnna.strftime('%d/%m/%Y %H:%M'),})
+                return render(request, 'pago.html', {
+                    'viaje': viaje, 'form': form, 'cantidad': cantidad,
+                    'total_usd': total_usd, 'total_bs': total_bs, 'tasa_bcv': tasa_bcv, 'datos_cuenta': datos_cuenta,
+                    'minutos_reserva': minutos, 'tarifa': tarifa, 'monto_pagado': monto_pagado, 'diferencia': diferencia,
+                    'monto_faltante': monto_faltante, 'monto_excedente': monto_excedente, 'mostrar_aviso': True,
+                    'origen_nombre': origen_nombre, 'destino_nombre': destino_nombre,
+                    'expiracion_iso': expiracion_iso,
+                    'fecha_aceptacion_lopnna': fecha_lopnna.strftime('%d/%m/%Y %H:%M'),
+                })
 
             empresa_data = request.session.get('empresa_data') or {}
             a_nombre_empresa = bool(empresa_data.get('a_nombre_empresa'))
@@ -994,6 +1005,7 @@ def pago(request, viaje_id):
             empresa_nombre = (empresa_data.get('empresa_nombre') or '').strip() if a_nombre_empresa else ''
 
             codigo = generar_codigo_transaccion()
+            tx_id_para_sms = None
             with transaction.atomic():
                 transaccion = Transaccion.objects.create(
                     codigo=codigo,
@@ -1015,16 +1027,27 @@ def pago(request, viaje_id):
                     ip_aceptacion_lopnna=_obtener_ip_cliente(request),
                     usuario_aceptacion_lopnna=request.user,
                 )
-                
+                tx_id_para_sms = transaccion.id
+
                 observacion = ''
-                if abs(diferencia) > Decimal('0.01'): observacion = f"Diferencia de monto: pagó Bs. {monto_pagado}, esperado Bs. {total_bs}. Diferencia: Bs. {diferencia:,.2f}"
-                Pago.objects.create(transaccion=transaccion, metodo=form.cleaned_data['metodo'], monto_usd=total_usd, monto_bs=monto_pagado, tasa_bcv=tasa_bcv, banco_origen=form.cleaned_data['banco_origen'], telefono_origen=form.cleaned_data['telefono_origen'], cedula_origen=form.cleaned_data['cedula_origen'], referencia=form.cleaned_data['referencia'], comprobante=form.cleaned_data['comprobante'], estado='pendiente', observacion=observacion)
+                if abs(diferencia) > Decimal('0.01'):
+                    observacion = f"Diferencia de monto: pagó Bs. {monto_pagado}, esperado Bs. {total_bs}. Diferencia: Bs. {diferencia:,.2f}"
+                Pago.objects.create(
+                    transaccion=transaccion,
+                    metodo=form.cleaned_data['metodo'],
+                    monto_usd=total_usd,
+                    monto_bs=monto_pagado,
+                    tasa_bcv=tasa_bcv,
+                    banco_origen=form.cleaned_data['banco_origen'],
+                    telefono_origen=form.cleaned_data['telefono_origen'],
+                    cedula_origen=form.cleaned_data['cedula_origen'],
+                    referencia=form.cleaned_data['referencia'],
+                    comprobante=form.cleaned_data['comprobante'],
+                    estado='pendiente',
+                    observacion=observacion,
+                )
                 horas_verificacion = int(obtener_parametro('141', default=72))
                 vence_verificacion = timezone.now() + timedelta(hours=horas_verificacion)
-                empresa_data = request.session.get('empresa_data') or {}
-                a_nombre_empresa = bool(empresa_data.get('a_nombre_empresa'))
-                empresa_rif = (empresa_data.get('empresa_rif') or '').strip().upper() if a_nombre_empresa else ''
-                empresa_nombre = (empresa_data.get('empresa_nombre') or '').strip() if a_nombre_empresa else ''
                 for p in pasajeros_data:
                     asiento = Asiento.objects.select_for_update().get(id=p['asiento_id'])
                     asiento.estado = 'pendiente_verificacion'
@@ -1035,24 +1058,27 @@ def pago(request, viaje_id):
                     monto_seguro = valor_seguro if tarifa else 0
                     monto_total_boleto = monto_tarifa + monto_seguro
                     Boleto.objects.create(
-                        transaccion=transaccion, viaje=viaje, 
-                        asiento=asiento, 
+                        transaccion=transaccion,
+                        viaje=viaje,
+                        asiento=asiento,
                         orden_origen=orden_origen,
                         orden_destino=orden_destino,
-                        pasajero_cedula=p['cedula'], 
-                        pasajero_nombre=p['nombre'], 
-                        pasajero_telefono=p.get('telefono', ''), 
-                        tipo_pasajero=p['tipo_pasajero'], 
-                        monto_tarifa_usd=monto_tarifa, 
-                        monto_seguro_usd=monto_seguro, 
-                        monto_total_usd=monto_total_boleto, 
-                        tasa_bcv=tasa_bcv, 
+                        pasajero_cedula=p['cedula'],
+                        pasajero_nombre=p['nombre'],
+                        pasajero_telefono=p.get('telefono', ''),
+                        tipo_pasajero=p['tipo_pasajero'],
+                        monto_tarifa_usd=monto_tarifa,
+                        monto_seguro_usd=monto_seguro,
+                        monto_total_usd=monto_total_boleto,
+                        tasa_bcv=tasa_bcv,
                         monto_total_bs=(monto_total_boleto * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv else 0,
                         numero_boleto=generar_numero_boleto(None, es_continuo=obtener_parametro('179', default=False)),
-                        codigo_qr=generar_codigo_qr(), 
-                        estado='pendiente_verificacion'
+                        codigo_qr=generar_codigo_qr(),
+                        estado='pendiente_verificacion',
                     )
-                    
+
+                transaction.on_commit(lambda tx_id=tx_id_para_sms: enviar_sms_compra(tx_id))
+
             request.session.pop('pasajeros_data', None)
             request.session.pop('viaje_id', None)
             request.session.pop('asientos_seleccionados', None)
@@ -1064,16 +1090,16 @@ def pago(request, viaje_id):
         metodo_inicial = request.GET.get('metodo', 'pago_movil')
         form = PagoWebForm(initial={'metodo': metodo_inicial})
     return render(request, 'pago.html', {
-        'viaje': viaje, 
-        'form': form, 
-        'cantidad': cantidad, 
-        'tarifa': tarifa, 
-        'seguro': valor_seguro, 
-        'segundos_restantes': segundos_restantes, 
-        'total_usd': total_usd, 
-        'total_bs': total_bs, 
-        'tasa_bcv': tasa_bcv, 
-        'datos_cuenta': datos_cuenta, 
+        'viaje': viaje,
+        'form': form,
+        'cantidad': cantidad,
+        'tarifa': tarifa,
+        'seguro': valor_seguro,
+        'segundos_restantes': segundos_restantes,
+        'total_usd': total_usd,
+        'total_bs': total_bs,
+        'tasa_bcv': tasa_bcv,
+        'datos_cuenta': datos_cuenta,
         'minutos_reserva': minutos,
         'origen_nombre': origen_nombre,
         'destino_nombre': destino_nombre,
@@ -1678,7 +1704,6 @@ def taquilla_cobrar(request, viaje_id):
                 seguro_final = seguro_orig
                 desc_tipo_usd = Decimal('0.00')
 
-            # ⭐ DESCUENTO MANUAL INDIVIDUAL PARA ESTE ASIENTO (USD o Bs.)
             moneda_desc = request.POST.get(f'moneda_descuento_{asiento_id}', 'usd')
             desc_raw = request.POST.get(f'descuento_valor_{asiento_id}', '').strip()
             motivo_desc = request.POST.get(f'motivo_descuento_{asiento_id}', '').strip()
@@ -1708,13 +1733,11 @@ def taquilla_cobrar(request, viaje_id):
                 )
                 return redirect(url_reintento)
 
-            # ⭐ PISTERO (VALE PIE): nunca aplica en preferenciales ni cortesía
             if tipo in ['tercera_edad', 'discapacitado', 'cortesia']:
                 comision_pistero_boleto = Decimal('0.00')
             else:
                 comision_pistero_boleto = Decimal(str(pistero.comision_usd)) if pistero else Decimal('0.00')
 
-            # ⭐ VALOR A MOSTRAR EN EL BOLETO
             if tipo in ['tercera_edad', 'discapacitado']:
                 valor_a_mostrar = precio_base_tipo
             elif tipo == 'cortesia':
@@ -1722,10 +1745,8 @@ def taquilla_cobrar(request, viaje_id):
             else:
                 valor_a_mostrar = max(Decimal('0.00'), tarifa_orig - comision_pistero_boleto)
 
-            # ⭐ TARIFA NETA DEL PASAJE (base para liquidación, sin inflar con el vale pie del pistero)
             monto_tarifa_neta = max(Decimal('0.00'), valor_a_mostrar - desc_manual_usd).quantize(Decimal('0.01'))
 
-            # ⭐ TOTAL COBRADO AL PASAJERO
             total_unitario = max(
                 Decimal('0.00'),
                 valor_a_mostrar + seguro_final + comision_pistero_boleto - desc_manual_usd
@@ -1791,6 +1812,7 @@ def taquilla_cobrar(request, viaje_id):
         )
 
         try:
+            tx_id_para_sms = None
             with transaction.atomic():
                 codigo = generar_codigo_transaccion()
                 transaccion = Transaccion.objects.create(
@@ -1813,6 +1835,7 @@ def taquilla_cobrar(request, viaje_id):
                     empresa_rif=empresa_rif,
                     empresa_nombre=empresa_nombre,
                 )
+                tx_id_para_sms = transaccion.id
 
                 for p in pagos_lista:
                     Pago.objects.create(
@@ -1924,6 +1947,8 @@ def taquilla_cobrar(request, viaje_id):
                             boleto_relacionado=boleto_creado,
                         )
 
+                transaction.on_commit(lambda tx_id=tx_id_para_sms: enviar_sms_compra(tx_id))
+
             request.session.pop('reserva_inicio', None)
             messages.success(request, f"¡Venta exitosa! Código: {codigo}")
             return redirect('core:taquilla_confirmacion', transaccion_id=transaccion.id)
@@ -2011,6 +2036,7 @@ def taquilla_confirmacion(request, transaccion_id):
         'es_reimpresion': False,
         'dominio_web_empresa': dominio_web_empresa,
     })
+
 
 @login_required
 def taquilla_buscar_pasajero(request):
