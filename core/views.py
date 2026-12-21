@@ -4641,17 +4641,22 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
     liquidacion = get_object_or_404(Liquidacion, id=liquidacion_id)
     # ⭐ Lógica de solo lectura para liquidaciones ajenas
     es_solo_lectura = (
-		liquidacion.oficina_liquidacion_id != empleado.oficina_id
-		and not request.user.is_superuser
-		and not (hasattr(request.user, 'usuarioempresa') and request.user.usuarioempresa.rol in ['admin', 'supervisor'])
-	)
+        liquidacion.oficina_liquidacion_id != empleado.oficina_id
+        and not request.user.is_superuser
+        and not (hasattr(request.user, 'usuarioempresa') and request.user.usuarioempresa.rol in ['admin', 'supervisor'])
+    )
     gastos = liquidacion.gastos.all().order_by('tipo', 'id')
 
     boletos = _filtrar_boletos_parametro_206(
         Boleto.objects.filter(
             viaje=liquidacion.viaje,
             estado__in=['liquidado', 'usado']
-        ).select_related('asiento', 'transaccion', 'transaccion__oficina_venta').order_by('numero_boleto'),
+        ).select_related(
+            'asiento',
+            'transaccion',
+            'transaccion__oficina_venta',
+            'transaccion__oficina_destino',
+        ).order_by('numero_boleto'),
         liquidacion.viaje
     )
 
@@ -4666,25 +4671,26 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
 
     calc = _calcular_montos_liquidacion_vfp(boletos, liquidacion.oficina_liquidacion)
 
+    ruta_viaje = getattr(liquidacion.viaje, 'ruta', None)
     destino_final_ruta = (
-        getattr(getattr(liquidacion.viaje, 'ruta', None), 'destino_final', None)
-        or getattr(getattr(liquidacion.viaje, 'ruta', None), 'nombre', '')
+        getattr(ruta_viaje, 'destino_final', None)
+        or getattr(ruta_viaje, 'nombre', '')
     )
 
-    ids_destinos = {
-        getattr(item['boleto'], 'orden_destino', None)
-        for item in calc['items']
-        if getattr(item['boleto'], 'orden_destino', None)
-    }
-    oficinas_destino_map = {
-        o.id: o.nombre for o in Oficina.objects.filter(id__in=ids_destinos)
-    }
+    paradas_destino_map = {}
+    if ruta_viaje:
+        paradas_destino_map = {
+            p.orden: p.oficina.nombre
+            for p in RutaParada.objects.filter(ruta=ruta_viaje).select_related('oficina')
+        }
 
     boletos_detalle = []
     for item in calc['items']:
         b = item['boleto']
+        tx_destino = getattr(getattr(b, 'transaccion', None), 'oficina_destino', None)
         destino_boleto = (
-            oficinas_destino_map.get(getattr(b, 'orden_destino', None))
+            paradas_destino_map.get(getattr(b, 'orden_destino', None))
+            or getattr(tx_destino, 'nombre', None)
             or getattr(b, 'destino_nombre', None)
             or destino_final_ruta
         )
@@ -4767,7 +4773,7 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         liquidacion,
         notas_requeridas,
     )
-    
+
     imprimir_notas_debito = bool(obtener_parametro('190', default=True))
 
     plantilla_concepto_nd = str(
@@ -4783,7 +4789,7 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         concepto_nd_liquidacion = f"{plantilla_concepto_nd}{sep}{nro_liq_str}"
     else:
         concepto_nd_liquidacion = plantilla_concepto_nd
-        
+
     total_nota_seguro_pct_usd = (
         (seguro_local_usd or Decimal('0.00'))
         + (monto_empresa_neto_usd or Decimal('0.00'))
@@ -4791,9 +4797,9 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
     total_gastos_despues_normales_usd = sum(
         (g.monto_usd for g in gastos_despues_normales), Decimal('0.00')
     )
-    
+
     total_pasajeros_listin = len(boletos_detalle) + menores_listin.count()
-    
+
     return render(request, 'taquilla/liquidacion_detalle.html', {
         'liquidacion': liquidacion,
         'gastos': gastos,
