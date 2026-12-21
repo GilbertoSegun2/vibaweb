@@ -800,6 +800,75 @@
 
 {% block content %}
 
+{% if conteo and user.is_authenticated and user.usuarioempresa and user.usuarioempresa.activo %}
+<!-- BARRA RESUMIDA DE PUESTOS (SOLO TAQUILLA) -->
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 bg-light border rounded px-3 py-2 mb-3 shadow-sm">
+    <div class="d-flex flex-wrap align-items-center gap-3 small fw-bold">
+        <span>LIBRES: <span class="badge bg-success fs-6">{{ conteo.libres }}</span></span>
+        <span>RESERVADOS: <span class="badge bg-warning text-dark fs-6">{{ conteo.reservados }}</span></span>
+        <span>VENDIDOS: <span class="badge bg-danger fs-6">{{ conteo.vendidos_total }}</span></span>
+        <span>ABORDADOS: <span class="badge bg-primary fs-6">{{ conteo.abordados }}</span></span>
+    </div>
+    <button type="button" class="btn btn-outline-dark btn-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalDistribucionButacas">
+        <i class="bi bi-grid-3x3-gap-fill me-1"></i> Distribución
+    </button>
+</div>
+
+<!-- MODAL DISTRIBUCIÓN DE BUTACAS (SOLO TAQUILLA) -->
+<div class="modal fade" id="modalDistribucionButacas" tabindex="-1" aria-labelledby="modalDistribucionLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content shadow">
+            <div class="modal-header bg-dark text-white py-2">
+                <h6 class="modal-title fw-bold" id="modalDistribucionLabel">
+                    <i class="bi bi-bus-front me-1"></i> Distribución butacas
+                </h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body p-2">
+                <ul class="list-group list-group-flush small fw-bold">
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+                        <span class="text-secondary">Bloqueada</span>
+                        <span class="badge bg-secondary rounded-pill">{{ conteo.bloqueados }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+                        <span style="color: #984c0c;">Reservada</span>
+                        <span class="badge rounded-pill" style="background-color: #fd7e14;">{{ conteo.reservados }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+                        <span class="text-success">Libre</span>
+                        <span class="badge bg-success rounded-pill">{{ conteo.libres }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+                        <span class="text-danger">Vendido (esta oficina)</span>
+                        <span class="badge bg-danger rounded-pill">{{ conteo.vendidos_local }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-2" style="background-color: #fff3cd;">
+                        <span class="text-dark">VENDIDOS otras oficinas</span>
+                        <span class="badge bg-warning text-dark rounded-pill">{{ conteo.vendidos_otra_oficina }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-2" style="background-color: #f3e8ff;">
+                        <span style="color: #432874;">Pendiente verificación (Web)</span>
+                        <span class="badge rounded-pill" style="background-color: #6f42c1;">{{ conteo.pendiente_verificacion }}</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center py-2" style="background-color: #e7f1ff;">
+                        <span style="color: #003366;">Chequeado / Abordado</span>
+                        <span class="badge rounded-pill" style="background-color: #003366;">{{ conteo.abordados }}</span>
+                    </li>
+                </ul>
+                <div class="text-center text-muted small mt-2 border-top pt-2">
+                    Total puestos unidad: <strong>{{ conteo.total_asientos }}</strong>
+                </div>
+            </div>
+            <div class="modal-footer py-1 justify-content-center">
+                <button type="button" class="btn btn-secondary btn-sm px-4" data-bs-dismiss="modal">OK</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+
+
 {% if transaccion_reciente %}
 <div class="alert alert-success alert-dismissible fade show" role="alert">
     <i class="bi bi-check-circle-fill"></i>

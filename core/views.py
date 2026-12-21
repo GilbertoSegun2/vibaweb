@@ -1516,33 +1516,82 @@ def taquilla_mapa(request, viaje_id):
     tasa_bcv = obtener_parametro('107', default=0)
     valor_seguro = obtener_parametro('100', default=0)
 
-    asientos = viaje.asientos.order_by('piso', 'fila', 'columna')
-    asientos_por_piso = {}
+    asientos = list(viaje.asientos.order_by('piso', 'fila', 'columna'))
 
+    # Precargamos boletos activos en una sola consulta para evitar N+1
+    boletos_activos_map = {}
+    for b in Boleto.objects.filter(
+        viaje=viaje,
+        estado__in=['vendido', 'usado', 'pendiente_verificacion', 'liquidado']
+    ).select_related('transaccion'):
+        boletos_activos_map[b.asiento_id] = b
+
+    conteo = {
+        'libres': 0,
+        'reservados': 0,
+        'bloqueados': 0,
+        'pendiente_verificacion': 0,
+        'vendidos_local': 0,
+        'vendidos_otra_oficina': 0,
+        'abordados': 0,
+        'total_asientos': 0,
+    }
+
+    asientos_por_piso = {}
     for asiento in asientos:
-        asiento.refresh_from_db()
         if asiento.tipo == 'asiento':
-            disponible_para_tramo = asiento_esta_disponible_en_tramo(asiento.id, viaje.id, parada_origen.orden, parada_destino.orden)
+            conteo['total_asientos'] += 1
+            disponible_para_tramo = asiento_esta_disponible_en_tramo(
+                asiento.id, viaje.id, parada_origen.orden, parada_destino.orden
+            )
         else:
             disponible_para_tramo = False
-            
+
         if asiento.estado in ['reservado', 'bloqueado'] and asiento.reservado_por != request.user:
             disponible_para_tramo = False
 
         asiento.estado_real = asiento.estado
         asiento.disponible_para_tramo = disponible_para_tramo
-
         asiento.info_pasajero = None
-        if asiento.estado in ['vendido', 'usado', 'pendiente_verificacion']:
-            boleto = Boleto.objects.filter(asiento=asiento, viaje=viaje).first()
-            if boleto:
-                asiento.info_pasajero = f"{boleto.pasajero_nombre} ({boleto.numero_boleto})"
+
+        boleto = boletos_activos_map.get(asiento.id)
+        if asiento.estado in ['vendido', 'usado', 'pendiente_verificacion'] and boleto:
+            asiento.info_pasajero = f"{boleto.pasajero_nombre} ({boleto.numero_boleto})"
+
+        # Clasificación para la barra resumida y el modal "Distribución"
+        if asiento.tipo == 'asiento':
+            if asiento.estado == 'bloqueado':
+                conteo['bloqueados'] += 1
+            elif asiento.estado == 'reservado':
+                conteo['reservados'] += 1
+            elif asiento.estado == 'pendiente_verificacion' or (boleto and boleto.estado == 'pendiente_verificacion'):
+                conteo['pendiente_verificacion'] += 1
+            elif boleto and boleto.estado == 'usado':
+                conteo['abordados'] += 1
+            elif asiento.estado == 'vendido' or (boleto and boleto.estado in ['vendido', 'liquidado']):
+                oficina_venta_id = getattr(getattr(boleto, 'transaccion', None), 'oficina_venta_id', None)
+                if oficina_venta_id and oficina_venta_id != empleado.oficina_id:
+                    conteo['vendidos_otra_oficina'] += 1
+                else:
+                    conteo['vendidos_local'] += 1
+            elif disponible_para_tramo or asiento.estado == 'disponible':
+                conteo['libres'] += 1
 
         piso = asiento.piso
-        if piso not in asientos_por_piso: asientos_por_piso[piso] = {}
+        if piso not in asientos_por_piso:
+            asientos_por_piso[piso] = {}
         fila = asiento.fila
-        if fila not in asientos_por_piso[piso]: asientos_por_piso[piso][fila] = []
+        if fila not in asientos_por_piso[piso]:
+            asientos_por_piso[piso][fila] = []
         asientos_por_piso[piso][fila].append(asiento)
+
+    # Totales para la barra resumida
+    conteo['vendidos_total'] = (
+        conteo['vendidos_local']
+        + conteo['vendidos_otra_oficina']
+        + conteo['pendiente_verificacion']
+        + conteo['abordados']
+    )
 
     if len(asientos_por_piso) > 1:
         asientos_por_piso = dict(reversed(list(asientos_por_piso.items())))
@@ -1568,6 +1617,7 @@ def taquilla_mapa(request, viaje_id):
         'destino_nombre': parada_destino.oficina.nombre if parada_destino else '',
         'expiracion_iso': expiracion_iso,
         'puede_vender': puede_vender,
+        'conteo': conteo,
     })
 
 @login_required
