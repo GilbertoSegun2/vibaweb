@@ -34,6 +34,7 @@
 
     <form method="post" action="{% url 'core:taquilla_cobrar' viaje.id %}?destino={{ parada_destino.oficina.id }}&origen={{ parada_origen.oficina.id }}" id="form-cobro" onsubmit="if (typeof mostrarCarga === 'function') mostrarCarga('Procesando cobro...', 'Emitiendo boletos y registrando pagos. Por favor, espere.');">
         {% csrf_token %}
+        <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
         <input type="hidden" name="destino" value="{{ parada_destino.oficina.id }}">
         <input type="hidden" name="origen" value="{{ parada_origen.oficina.id }}">
 

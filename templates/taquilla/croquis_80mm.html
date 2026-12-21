@@ -40,14 +40,15 @@
         size: 80mm auto;
         margin: 2mm;
     }
-    body * {
+    /* Solo ocultar el resto de la página cuando se imprime un croquis */
+    body.imprimiendo-croquis * {
         visibility: hidden !important;
     }
-    #zona-impresion-croquis,
-    #zona-impresion-croquis * {
+    body.imprimiendo-croquis #zona-impresion-croquis,
+    body.imprimiendo-croquis #zona-impresion-croquis * {
         visibility: visible !important;
     }
-    #zona-impresion-croquis {
+    body.imprimiendo-croquis #zona-impresion-croquis {
         display: block !important;
         position: absolute;
         left: 0;
@@ -57,8 +58,8 @@
         color: #000000;
         background: #ffffff;
     }
-    .croquis-80mm .bus-trasero__luz,
-    #zona-impresion-croquis .bus-trasero__luz {
+    body.imprimiendo-croquis .croquis-80mm .bus-trasero__luz,
+    body.imprimiendo-croquis #zona-impresion-croquis .bus-trasero__luz {
         display: none !important;
     }
 }
@@ -131,7 +132,7 @@ window.imprimirCroquis = function(tipo) {
     if (!zona) return;
 
     let html = '';
-
+    
     if (tipo === 'buscama') {
         html = `
         <table class="croquis-80mm">
@@ -221,9 +222,18 @@ window.imprimirCroquis = function(tipo) {
     const modalInst = bootstrap.Modal.getInstance(modalEl);
     if (modalInst) modalInst.hide();
 
+    // ⭐ Activar el modo impresión de croquis
+    document.body.classList.add('imprimiendo-croquis');
+
     setTimeout(() => {
         window.print();
     }, 250);
+
+    // ⭐ Limpiar la clase después de imprimir (o si se cancela)
+    window.addEventListener('afterprint', function limpiar() {
+        document.body.classList.remove('imprimiendo-croquis');
+        window.removeEventListener('afterprint', limpiar);
+    });
 };
 </script>
 {% endif %}

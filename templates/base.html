@@ -173,17 +173,22 @@
                                         <i class="bi bi-building me-1"></i> Por Oficina
                                     </a>
                                 </li>
-                                {% if user.usuarioempresa %}
-								<li>
-									<a class="dropdown-item" href="#" onclick="abrirModalCroquis80mm(); return false;">
-										<i class="bi bi-printer"></i> Imprimir Croquis (80mm)
-									</a>
-								</li>
-								{% endif %}
-								
-                                {% if user.usuarioempresa.rol == 'admin_oficina' or user.is_superuser %}
+
+                                {% if user.is_superuser or user.usuarioempresa and user.usuarioempresa.activo and user.usuarioempresa.rol in "admin_oficina supervisor" %}
                                     <li><hr class="dropdown-divider"></li>
-                                    <!-- Espacio reservado para futuras opciones de gerencia de oficina -->
+                                    <li>
+                                        <a class="dropdown-item" href="{% url 'core:despacho_viajes' %}">
+                                            <i class="bi bi-calendar-check me-1"></i> Salidas
+                                        </a>
+                                    </li>
+                                {% endif %}
+
+                                {% if user.usuarioempresa and user.usuarioempresa.activo %}
+                                    <li>
+                                        <button type="button" class="dropdown-item" onclick="abrirModalCroquis80mm()">
+                                            <i class="bi bi-printer me-1"></i> Croquis 80mm
+                                        </button>
+                                    </li>
                                 {% endif %}
                             </ul>
                         </li>
@@ -194,14 +199,6 @@
                     </li>
 
                     {% if user.is_authenticated %}
-                        {% if user.usuarioempresa and user.usuarioempresa.activo %}
-                            <li class="nav-item d-none d-lg-block mx-1">
-                                <span class="badge bg-light text-dark fw-semibold">
-                                    {{ user.usuarioempresa.get_rol_display }} · {{ user.usuarioempresa.oficina.codigo }}
-                                </span>
-                            </li>
-                        {% endif %}
-
                         <li class="nav-item">
                             <a class="nav-link" href="{% if user.usuarioempresa and user.usuarioempresa.activo %}{% url 'core:taquilla_inicio' %}{% else %}/perfil/{% endif %}">
                                 <i class="bi bi-person-circle"></i> {{ user.first_name|default:user.username }}
@@ -341,7 +338,7 @@
     <!-- Bootstrap JS -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     
-    {% include 'core/partials/croquis_80mm.html' %}
+    {% include "taquilla/croquis_80mm.html" %}
     
     <!-- ⭐ MÁSCARA NUMÉRICA ESTILO BANCO (DERECHA A IZQUIERDA) -->
     <script>

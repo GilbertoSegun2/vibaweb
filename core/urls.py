@@ -6,6 +6,13 @@ app_name = 'core'
 
 urlpatterns = [
     # ============================================================
+    # CREAR Y MODIFICAR LAS SALIDAS
+    # ============================================================
+    path('despacho/viajes/', views.despacho_viajes, name='despacho_viajes'),
+    path('despacho/viajes/crear/', views.despacho_viaje_crear, name='despacho_viaje_crear'),
+    path('despacho/viajes/<int:viaje_id>/cambiar-bus/', views.despacho_viaje_cambiar_bus, name='despacho_viaje_cambiar_bus'),
+
+    # ============================================================
     # VISTAS PÚBLICAS Y PRINCIPALES
     # ============================================================
     path('', views.inicio, name='inicio'),

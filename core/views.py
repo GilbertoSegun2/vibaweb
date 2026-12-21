@@ -14,6 +14,7 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.db import close_old_connections, models, transaction
 from django.db.models import Count, Prefetch, Q
@@ -22,6 +23,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
@@ -30,9 +32,9 @@ from decouple import config
 
 # ─────────── LOCALES ───────────
 from .models import (
-    Oficina, Viaje, Asiento, Transaccion, Pago, Boleto, Tarifa, Bus,
+    Oficina, Viaje, Asiento, Transaccion, Pago, Boleto, Tarifa, Bus, Ruta,
     MovimientoAsiento, UsuarioEmpresa, Cliente, Credito,
-    PlantillaBus, PlantillaAsiento, Ruta, RutaParada, Suscripcion,
+    PlantillaBus, PlantillaAsiento, RutaParada, Suscripcion,
     Pistero, SesionActiva, Conductor, Liquidacion, GastoLiquidacion,
     TipoGasto, Parametro, PasajeroListinMenor, NotaDebitoLiquidacion,
     ReimpresionBoleto,
@@ -51,8 +53,6 @@ from .utils import (
     es_expresos_merida,
 )
 from .sms import enviar_sms_compra
-
-
 
 
 # ============================================================
@@ -1654,6 +1654,19 @@ def taquilla_cobrar(request, viaje_id):
     total_bs = (total_usd * tasa_bcv).quantize(Decimal('0.01')) if tasa_bcv else 0
 
     pisteros = Pistero.objects.filter(oficina=empleado.oficina, activo=True).order_by('nombre')
+    
+    # ⭐ Idempotencia: token de un solo uso
+    if request.method == 'POST':
+        idem_post = (request.POST.get('idempotency_key') or '').strip()
+        idem_sesion = request.session.get('taquilla_cobro_idem_key')
+        if not idem_post or idem_post != idem_sesion:
+            tx_previa_id = request.session.get('ultima_tx_taquilla_id')
+            if tx_previa_id:
+                return redirect('core:taquilla_confirmacion', transaccion_id=tx_previa_id)
+            messages.warning(request, "Esta orden de cobro ya fue procesada o expiró.")
+            return redirect('core:taquilla_inicio')
+        # Consumir la clave antes de confirmar
+        request.session.pop('taquilla_cobro_idem_key', None)
 
     if request.method == 'POST':
         asientos_ids = request.POST.getlist('asientos[]')
@@ -1852,6 +1865,16 @@ def taquilla_cobrar(request, viaje_id):
 
                 for b in boletos_creados:
                     asiento = Asiento.objects.select_for_update().get(id=b['asiento_id'], viaje=viaje)
+                    
+                    # ⭐ Verificar que no exista ya un Boleto activo para ese viaje y asiento
+                    ya_emitido = Boleto.objects.filter(
+                        viaje=viaje,
+                        asiento=asiento,
+                        estado__in=['pendiente_verificacion', 'vendido', 'usado', 'liquidado'],
+                    ).exists()
+                    if ya_emitido:
+                        raise ValueError(f"El asiento {asiento.numero} ya tiene un boleto activo.")
+                    
                     if asiento.estado not in ['disponible', 'reservado'] or (
                         asiento.estado == 'reservado' and asiento.reservado_por and asiento.reservado_por != request.user
                     ):
@@ -1948,20 +1971,30 @@ def taquilla_cobrar(request, viaje_id):
                         )
 
                 transaction.on_commit(lambda tx_id=tx_id_para_sms: enviar_sms_compra(tx_id))
-
+                request.session['ultima_tx_taquilla_id'] = transaccion.id
+			
             request.session.pop('reserva_inicio', None)
             messages.success(request, f"¡Venta exitosa! Código: {codigo}")
             return redirect('core:taquilla_confirmacion', transaccion_id=transaccion.id)
 
         except Exception as e:
-            messages.error(request, f"Error al procesar la venta: {str(e)}")
-            return redirect('core:taquilla_mapa', viaje_id=viaje.id)
+          request.session['taquilla_cobro_idem_key'] = idem_post
+          messages.error(request, f"Error al procesar la venta: {str(e)}")
+          return redirect('core:taquilla_mapa', viaje_id=viaje.id)
+            
+            
+    # ⭐ Generar idempotency_key en el GET (si no existe)
+    idem_key = request.session.get('taquilla_cobro_idem_key')
+    if not idem_key:
+        idem_key = uuid.uuid4().hex
+        request.session['taquilla_cobro_idem_key'] = idem_key
 
     return render(request, 'taquilla/cobrar.html', {
         'empleado': empleado,
         'viaje': viaje,
         'parada_origen': parada_origen,
         'parada_destino': parada_destino,
+        'idempotency_key': idem_key,
         'tarifa': tarifa,
         'tasa_bcv': tasa_bcv,
         'valor_seguro': valor_seguro,
@@ -1984,6 +2017,7 @@ def taquilla_cobrar(request, viaje_id):
         'destino_nombre': parada_destino.oficina.nombre if parada_destino else '',
     })
 
+@never_cache
 @login_required
 @empleado_requerido()
 def taquilla_confirmacion(request, transaccion_id):
@@ -5675,3 +5709,152 @@ def webhook_bnc_notificacion(request):
 
     threading.Thread(target=procesar_en_segundo_plano, daemon=True).start()
     return HttpResponse("OK", status=200)
+    
+
+def _obtener_ue_despacho(user):
+    ue = getattr(user, 'usuarioempresa', None)
+    if ue and ue.activo and ue.rol in ('admin_oficina', 'supervisor'):
+        return ue
+    return None
+
+
+@login_required
+def despacho_viajes(request):
+    ue = _obtener_ue_despacho(request.user)
+        
+    if not ue:
+        messages.error(request, 'No tienes permisos para acceder al despacho de salidas.')
+        return redirect('core:inicio')
+
+    fecha_str = request.GET.get('fecha') or timezone.localdate().isoformat()
+    viajes = (
+        Viaje.objects.select_related('ruta__origen', 'bus', 'bus__plantilla')
+        .filter(ruta__origen_id=ue.oficina_id, fecha=fecha_str)
+        .order_by('hora')
+    )
+    rutas = (
+		Ruta.objects.filter(origen_id=ue.oficina_id, activa=True)
+		.select_related('origen')
+		.prefetch_related('paradas__oficina', 'destinos')
+		.order_by('nombre')
+	)
+    buses = Bus.objects.select_related('plantilla').filter(activo=True).order_by('numero_bus', 'placa')
+
+    return render(request, 'taquilla/despacho_viajes.html', {
+        'oficina': ue.oficina,
+        'fecha': fecha_str,
+        'viajes': viajes,
+        'rutas': rutas,
+        'buses': buses,
+    })
+
+@login_required
+def despacho_viaje_crear(request):
+    ue = _obtener_ue_despacho(request.user)
+    if not ue or request.method != 'POST':
+        messages.error(request, 'Acceso no autorizado.')
+        return redirect('core:despacho_viajes')
+
+    ruta_id = request.POST.get('ruta')
+    bus_id = request.POST.get('bus')
+    fecha = (request.POST.get('fecha') or '').strip()
+    hora = (request.POST.get('hora') or '').strip()
+    observacion = (request.POST.get('observacion') or '').strip()
+    fecha_redirect = fecha or timezone.localdate().isoformat()
+
+    if not all([ruta_id, bus_id, fecha, hora]):
+        messages.error(request, 'Completa ruta, bus, fecha y hora para crear la salida.')
+        return redirect(f"{reverse('core:despacho_viajes')}?fecha={fecha_redirect}")
+
+    ruta = get_object_or_404(Ruta, pk=ruta_id, origen_id=ue.oficina_id, activa=True)
+    bus = get_object_or_404(Bus, pk=bus_id, activo=True)
+
+    precio_usd = Decimal('0.00')
+    seguro_usd = Decimal('0.00')
+    ultima_parada = ruta.paradas.select_related('oficina').order_by('-orden').first()
+    destino = ultima_parada.oficina if ultima_parada else ruta.destinos.last()
+    if destino:
+        tarifa = Tarifa.objects.filter(origen=ruta.origen, destino=destino, activa=True).first()
+        if tarifa:
+            precio_usd = tarifa.monto_usd
+            seguro_usd = tarifa.seguro_usd
+
+    try:
+        with transaction.atomic():
+            viaje = Viaje(
+                ruta=ruta,
+                bus=bus,
+                fecha=fecha,
+                hora=hora,
+                precio_usd=precio_usd,
+                seguro_usd=seguro_usd,
+                estado='programado',
+                cerrado_venta=False,
+                observacion=observacion,
+            )
+            viaje.save()
+        messages.success(
+            request,
+            f'Salida creada: {ruta.recorrido_completo} ({fecha} {hora}) — Bus {bus.numero_bus or bus.placa}.'
+        )
+    except ValidationError as e:
+        messages.error(request, '; '.join(e.messages))
+    except Exception as exc:
+        messages.error(request, f'No se pudo crear la salida: {exc}')
+
+    return redirect(f"{reverse('core:despacho_viajes')}?fecha={fecha_redirect}")
+
+
+@login_required
+def despacho_viaje_cambiar_bus(request, viaje_id):
+    ue = _obtener_ue_despacho(request.user)
+    if not ue or request.method != 'POST':
+        messages.error(request, 'Acceso no autorizado.')
+        return redirect('core:despacho_viajes')
+
+    viaje = get_object_or_404(
+        Viaje.objects.select_related('ruta__origen', 'bus'),
+        pk=viaje_id,
+        ruta__origen_id=ue.oficina_id,
+    )
+
+    if viaje.estado in ('finalizado', 'cancelado'):
+        messages.error(request, 'No se puede cambiar el bus de un viaje finalizado o cancelado.')
+        return redirect(f'/despacho/viajes/?fecha={viaje.fecha.isoformat()}')
+
+    if viaje.liquidacion_set.filter(estado='activa').exists():
+        messages.error(request, 'No se puede cambiar el bus porque el viaje ya tiene una liquidación activa.')
+        return redirect(f'/despacho/viajes/?fecha={viaje.fecha.isoformat()}')
+
+    nuevo_bus = get_object_or_404(Bus, pk=request.POST.get('bus'), activo=True)
+    if nuevo_bus.id == viaje.bus_id:
+        messages.info(request, 'El bus seleccionado es el mismo que ya tiene el viaje.')
+        return redirect(f'/despacho/viajes/?fecha={viaje.fecha.isoformat()}')
+
+    try:
+        viaje.bus = nuevo_bus
+        viaje.save()  # Ejecuta clean() (valida puestos ocupados) y sincronizar_asientos_al_cambiar_bus()
+        messages.success(request, f'Bus actualizado a {nuevo_bus.numero_bus or nuevo_bus.placa} ({nuevo_bus.capacidad} puestos).')
+    except ValidationError as e:
+        messages.error(request, '; '.join(e.messages))
+    except Exception as exc:
+        messages.error(request, f'No se pudo cambiar el bus: {exc}')
+
+    return redirect(f'/despacho/viajes/?fecha={viaje.fecha.isoformat()}')
+    
+@property
+def recorrido_completo(self):
+    nombres = []
+    if self.origen_id:
+        nombres.append(self.origen.nombre)
+
+    paradas_ordenadas = list(self.paradas.select_related('oficina').order_by('orden'))
+    if paradas_ordenadas:
+        for p in paradas_ordenadas:
+            if p.oficina and p.oficina.nombre not in nombres:
+                nombres.append(p.oficina.nombre)
+    else:
+        for d in self.destinos.all():
+            if d.nombre not in nombres:
+                nombres.append(d.nombre)
+    return " → ".join(nombres) if nombres else self.nombre

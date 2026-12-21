@@ -1,4 +1,4 @@
-from django.db import models
+﻿from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 from decimal import Decimal
@@ -254,6 +254,25 @@ class Ruta(models.Model):
         # 2. Respaldo desde el ManyToMany 'destinos' si no hay paradas cargadas
         ultimo_destino = self.destinos.last()
         return ultimo_destino.nombre if ultimo_destino else ''
+
+    @property
+    def recorrido_completo(self):
+        nombres = []
+        if self.origen_id and self.origen:
+            nombres.append(self.origen.nombre)
+
+        paradas_ordenadas = list(self.paradas.select_related("oficina").order_by("orden"))
+        if paradas_ordenadas:
+            for par in paradas_ordenadas:
+                if par.oficina and par.oficina.nombre not in nombres:
+                    nombres.append(par.oficina.nombre)
+        else:
+            for dest in self.destinos.all():
+                if dest.nombre not in nombres:
+                    nombres.append(dest.nombre)
+
+        return " \u2192 ".join(nombres) if nombres else (self.nombre or f"Ruta #{self.pk}")
+
 
     class Meta:
         verbose_name = "Ruta"

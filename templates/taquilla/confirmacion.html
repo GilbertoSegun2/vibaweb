@@ -197,13 +197,141 @@
             border-top: 1.5px dashed #000 !important;
         }
     }
+
 @media print {
+    @page { margin: 3mm 0 0 0; size: 80mm auto; }
+
+    html, body, main, main.container, .container, .boleto-container, .boleto-cuerpo {
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        overflow: visible !important;
+        float: none !important;
+        position: static !important;
+    }
+
+    html, body {
+        background: #fff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        color: #000 !important;
+        font-family: Arial, Helvetica, sans-serif !important;
+        font-size: 9px !important;
+        line-height: 1.18 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .no-print { display: none !important; }
+
+    .boleto-container {
+        display: block !important;
+        width: 100% !important;
+        max-width: 72mm !important;
+        margin: 0 auto !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        break-inside: auto;
+        page-break-inside: auto;
+    }
+
+    .boleto-container + .boleto-container {
+        break-before: page;
+        page-break-before: always;
+    }
+
     .corte-antes-tercer-talon {
-        break-before: page !important;
-        page-break-before: always !important;
-        margin-top: 0 !important;
+        display: block !important;
+        break-before: auto !important;
+        page-break-before: auto !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    .boleto-container *,
+    .section-title,
+    .text-small,
+    .pie-boleto,
+    .ref-pago {
+        color: #000 !important;
+        font-family: Arial, Helvetica, sans-serif !important;
+    }
+    .section-title,
+    .text-small,
+    .pie-boleto {
+        font-size: 8.5px !important;
+        font-weight: 600 !important;
+    }
+    .text-large { font-size: 11px !important; }
+
+    .serial-destacado {
+        font-family: 'Courier New', monospace !important;
+        font-size: 15px !important;
+        font-weight: 800 !important;
+    }
+    .serial-talon {
+        font-family: 'Courier New', monospace !important;
+        font-size: 12px !important;
+        font-weight: 800 !important;
+    }
+    .puesto-destacado {
+        font-size: 16px !important;
+        font-weight: 800 !important;
+    }
+
+    .bg-header {
+        background: #fff !important;
+        color: #000 !important;
+        border-bottom: 1.5px solid #000 !important;
+        padding: 8px 4px 4px 4px !important;
+    }
+
+    .logo-impresion {
+        display: block !important;
+        visibility: visible !important;
+        width: auto !important;
+        max-width: 46mm !important;
+        max-height: 14mm !important;
+        height: auto !important;
+        margin: 2px auto 4px auto !important;
+        filter: contrast(130%) brightness(90%) !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .separator-dashed {
+        margin: 3.5px 0 !important;
+        border-top-width: 1.5px !important;
+    }
+
+    .bg-liquidacion {
+        background: #fff !important;
+        padding: 4px 4px !important;
+        border-top: 1.5px dashed #000 !important;
+        border-bottom: 1.5px dashed #000 !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .qr-box, tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .qr-img {
+        width: 100px !important;
+        height: 100px !important;
+    }
+
+    .talon-oficina-compacto {
+        padding: 4px 4px !important;
+        margin-top: 3px !important;
+        border-top: 1.5px dashed #000 !important;
     }
 }
+
 </style>
 {% endblock %}
 
@@ -672,4 +800,29 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 {% endif %}
+
+{% if not es_reimpresion %}
+<script>
+(function () {
+    // ⭐ Bloquear el botón Atrás del navegador en la pantalla de confirmación
+    const urlInicio = "{% url 'core:taquilla_inicio' %}";
+
+    // Empujar un estado al historial para que "Atrás" no salga de la página
+    history.pushState({ confirmacion: true }, "", window.location.href);
+
+    window.addEventListener("popstate", function () {
+        // Si intenta ir atrás, lo sacamos a Inicio de Taquilla (no puede volver a cobrar)
+        window.location.replace(urlInicio);
+    });
+
+    window.addEventListener("pageshow", function (event) {
+        // Si la página se restauró desde bfcache (caché de avance/retroceso), la sacamos a Inicio
+        if (event.persisted) {
+            window.location.replace(urlInicio);
+        }
+    });
+})();
+</script>
+{% endif %}
+
 {% endblock %}
