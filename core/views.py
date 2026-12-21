@@ -131,6 +131,11 @@ def inicio(request):
 def detalle_viaje(request, viaje_id):
     viaje = get_object_or_404(Viaje, id=viaje_id)
     
+    compras_web_permitidas, mensaje_bloqueo_web = _estado_compras_web()
+    if not compras_web_permitidas and not getattr(request.user, 'usuarioempresa', None):
+        messages.info(request, mensaje_bloqueo_web)
+        return redirect('core:inicio')
+        
     Asiento.objects.filter(
         estado='reservado',
         reservado_por=request.user
@@ -2275,28 +2280,46 @@ def heartbeat(request):
     return JsonResponse({'ok': False}, status=401)
         
 def buscar_viajes(request):
+    # ⭐ Chequeo del Parámetro 125 (compras web permitidas)
+    compras_web_permitidas, mensaje_bloqueo_web = _estado_compras_web()
+
     origen_id = request.GET.get('origen')
     destino_id = request.GET.get('destino')
     fecha_str = request.GET.get('fecha')
-    
+
     if not (origen_id and destino_id and fecha_str):
-        return render(request, 'buscar_viajes.html', {'viajes_con_info': [], 'oficinas': Oficina.objects.filter(activa=True).order_by('nombre')})
-    
+        return render(request, 'buscar_viajes.html', {
+            'viajes_con_info': [],
+            'oficinas': Oficina.objects.filter(activa=True).order_by('nombre'),
+            'compras_web_permitidas': compras_web_permitidas,
+            'mensaje_bloqueo_web': mensaje_bloqueo_web,
+        })
+
     try:
         origen_id = int(origen_id)
         destino_id = int(destino_id)
     except ValueError:
-        return render(request, 'buscar_viajes.html', {'viajes_con_info': [], 'oficinas': Oficina.objects.filter(activa=True).order_by('nombre')})
+        return render(request, 'buscar_viajes.html', {
+            'viajes_con_info': [],
+            'oficinas': Oficina.objects.filter(activa=True).order_by('nombre'),
+            'compras_web_permitidas': compras_web_permitidas,
+            'mensaje_bloqueo_web': mensaje_bloqueo_web,
+        })
 
     oficina_origen = Oficina.objects.filter(id=origen_id).first()
     oficina_destino = Oficina.objects.filter(id=destino_id).first()
-    
+
     if not oficina_origen or not oficina_destino:
-        return render(request, 'buscar_viajes.html', {'viajes_con_info': [], 'oficinas': Oficina.objects.filter(activa=True).order_by('nombre')})
+        return render(request, 'buscar_viajes.html', {
+            'viajes_con_info': [],
+            'oficinas': Oficina.objects.filter(activa=True).order_by('nombre'),
+            'compras_web_permitidas': compras_web_permitidas,
+            'mensaje_bloqueo_web': mensaje_bloqueo_web,
+        })
 
     viajes_base = Viaje.objects.filter(
-        estado='programado', 
-        cerrado_venta=False, 
+        estado='programado',
+        cerrado_venta=False,
         ruta__activa=True
     ).select_related('ruta', 'bus')
 
@@ -2304,33 +2327,27 @@ def buscar_viajes(request):
     for viaje in viajes_base:
         parada_origen = viaje.ruta.paradas.filter(oficina=oficina_origen).first()
         parada_destino = viaje.ruta.paradas.filter(oficina=oficina_destino).first()
-        
+
         if parada_origen and parada_destino and parada_origen.orden < parada_destino.orden:
             viajes_validos.append(viaje)
 
     fecha = None
     tarifa = None
     viajes_finales = []
-    
+
     try:
         fecha = datetime.strptime(fecha_str, '%Y-%m-%d').date()
-        hoy = timezone.localdate() # ⭐ Usamos localdate para evitar conflictos de zona horaria
-        
+        hoy = timezone.localdate()
+
         if fecha >= hoy:
             for viaje in viajes_validos:
                 if viaje.fecha == fecha:
                     if fecha == hoy:
                         minutos_bloqueo = int(obtener_parametro('184', default=60))
-                        
-                        # ⭐ Obtenemos la hora local actual de manera limpia (.time())
                         ahora_local = timezone.localtime(timezone.now())
                         hora_actual = ahora_local.time()
-                        
-                        # Convertimos a datetime dummy de hoy para sumar los minutos de bloqueo de forma segura
                         dt_actual = datetime.combine(hoy, hora_actual) + timedelta(minutes=minutos_bloqueo)
                         hora_limite = dt_actual.time()
-                        
-                        # Si la hora del viaje es posterior al límite de bloqueo, se muestra
                         if viaje.hora > hora_limite:
                             viajes_finales.append(viaje)
                     else:
@@ -2340,40 +2357,41 @@ def buscar_viajes(request):
 
     if oficina_origen and oficina_destino:
         tarifa = Tarifa.objects.filter(origen=oficina_origen, destino=oficina_destino, activa=True).first()
-    
+
     if oficina_origen:
         request.session['busqueda_origen_id'] = oficina_origen.id
     if oficina_destino:
         request.session['busqueda_destino_id'] = oficina_destino.id
-    
+
     for viaje in viajes_finales:
         liberar_reservas_vencidas(viaje=viaje)
-        
+
     viajes_con_info = []
     tasa_bcv = obtener_parametro('107', default=0)
-    
+
     for viaje in viajes_finales:
         disponibles = viaje.asientos.filter(estado='disponible').count()
         precio_usd = tarifa.monto_usd if tarifa else 0
-        
         precio_bs_num = (precio_usd * tasa_bcv) if tasa_bcv else 0
         precio_bs_formateado = f"{precio_bs_num:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        
+
         viajes_con_info.append({
-            'viaje': viaje, 
-            'disponibles': disponibles, 
+            'viaje': viaje,
+            'disponibles': disponibles,
             'tarifa': tarifa,
             'precio_usd': precio_usd,
             'precio_bs': precio_bs_formateado,
         })
-        
+
     return render(request, 'buscar_viajes.html', {
-        'viajes_con_info': viajes_con_info, 
-        'oficina_origen': oficina_origen, 
+        'viajes_con_info': viajes_con_info,
+        'oficina_origen': oficina_origen,
         'oficina_destino': oficina_destino,
-        'fecha': fecha, 
-        'tarifa': tarifa, 
+        'fecha': fecha,
+        'tarifa': tarifa,
         'oficinas': Oficina.objects.filter(activa=True).order_by('nombre'),
+        'compras_web_permitidas': compras_web_permitidas,
+        'mensaje_bloqueo_web': mensaje_bloqueo_web,
     })
     
 @require_POST
@@ -2469,8 +2487,14 @@ def verificar_email(request):
             auth_login(request, user)
             request.session.pop('verificacion_user_id', None)
             
-            messages.success(request, "¡Email verificado exitosamente! Bienvenido a Viba-Web.")
+            # ⭐ Chequear si las compras web están permitidas (Parámetros 125 y 126)
+            compras_web_permitidas, mensaje_bloqueo_web = _estado_compras_web()
+            if not compras_web_permitidas:
+                messages.info(request, mensaje_bloqueo_web)
+            else:
+                messages.success(request, "¡Email verificado exitosamente! Bienvenido a Viba-Web.")
             return redirect('core:inicio')
+
         else:
             messages.error(request, "El código ingresado no es correcto.")
     
@@ -5858,3 +5882,15 @@ def recorrido_completo(self):
             if d.nombre not in nombres:
                 nombres.append(d.nombre)
     return " → ".join(nombres) if nombres else self.nombre
+    
+    
+def _estado_compras_web():
+    permitidas = str(obtener_parametro('125', default='Sí')).strip().lower() in (
+        'si', 'sí', 'true', '1', 's', 'yes'
+    )
+    mensaje = str(obtener_parametro('126', default='') or '').strip() or (
+        "Estamos ultimando detalles en nuestras pasarelas de pago web para ofrecerte "
+        "una mejor experiencia. Las compras en línea estarán habilitadas en los próximos días. "
+        "Te esperamos en nuestras taquillas."
+    )
+    return permitidas, mensaje
