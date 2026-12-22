@@ -1157,6 +1157,10 @@ class GastoLiquidacion(models.Model):
     liquidacion = models.ForeignKey(Liquidacion, on_delete=models.CASCADE, related_name='gastos')
     concepto = models.CharField(max_length=100, verbose_name="Concepto")
     monto_usd = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Monto USD")
+    monto_bs = models.DecimalField(
+        max_digits=20, decimal_places=2, null=True, blank=True,
+        verbose_name="Monto Bs. exacto"
+    )
     tipo = models.CharField(max_length=10, choices=TIPOS, default='antes', verbose_name="Tipo")
     pertenece_ingresos_socio = models.BooleanField(default=False, verbose_name="Pertenece a los ingresos del socio")
     

@@ -365,7 +365,7 @@
                     data.gastos_antes.forEach(g => agregarFilaGastoConDatos('antes', g.concepto, g.monto_usd));
                 }
                 if (data.gastos_despues && data.gastos_despues.length > 0) {
-                    data.gastos_despues.forEach(g => agregarFilaGastoConDatos('despues', g.concepto, g.monto_usd, !!g.pertenece_ingresos_socio));
+                    data.gastos_despues.forEach(g => agregarFilaGastoConDatos('despues', g.concepto, g.monto_usd, !!g.pertenece_ingresos_socio, g.monto_bs));
                 }
 
                 const tabla = document.getElementById('tabla-boletos');
@@ -466,7 +466,7 @@
             .catch(err => console.error('Error:', err));
     }
 
-    function construirFilaGastoHtml(tipo, conceptoValor, montoValor, perteneceSocio = false) {
+    function construirFilaGastoHtml(tipo, conceptoValor, montoValor, perteneceSocio = false, montoBsValor = null) {
         let opciones = '<option value="">Seleccione...</option>';
         const lista = tipo === 'antes' ? gastosAntesDisponibles : gastosDespuesDisponibles;
         lista.forEach(g => {
@@ -496,6 +496,16 @@
             </div>
         ` : '';
 
+        const montoBsHtml = (tipo === 'despues') ? `
+            <div class="input-group input-group-sm mt-1">
+                <span class="input-group-text">Bs. exacto (opcional)</span>
+                <input type="text" inputmode="decimal" name="gasto_despues_monto_bs[]"
+                       class="form-control text-end monto-banco"
+                       placeholder="0.00"
+                       value="${(montoBsValor !== undefined && montoBsValor !== null) ? parseFloat(montoBsValor).toFixed(2) : ''}">
+            </div>
+        ` : '';
+
         return `
             <div class="input-group">
                 <select name="gasto_${tipo}_concepto[]" class="form-select gasto-select" onchange="verificarNuevo(this, '${tipo}')">
@@ -507,6 +517,7 @@
                 <button class="btn btn-outline-danger" type="button" onclick="this.closest('.fila-gasto-item').remove(); recalcularTotal()"><i class="bi bi-trash"></i></button>
             </div>
             ${socioExtraHtml}
+            ${montoBsHtml}
         `;
     }
 
@@ -518,11 +529,11 @@
         container.appendChild(div);
     }
 
-    function agregarFilaGastoConDatos(tipo, conceptoValor, montoValor, perteneceSocio = false) {
+    function agregarFilaGastoConDatos(tipo, conceptoValor, montoValor, perteneceSocio = false, montoBsValor = null) {
         const container = document.getElementById(`gastos-${tipo}-container`);
         const div = document.createElement('div');
         div.className = 'fila-gasto-item mb-2';
-        div.innerHTML = construirFilaGastoHtml(tipo, conceptoValor, montoValor, perteneceSocio);
+        div.innerHTML = construirFilaGastoHtml(tipo, conceptoValor, montoValor, perteneceSocio, montoBsValor);
         container.appendChild(div);
         recalcularTotal();
     }

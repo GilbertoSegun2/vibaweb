@@ -4347,6 +4347,7 @@ def taquilla_liquidar(request):
                 gastos_despues_montos = request.POST.getlist('gasto_despues_monto[]')
                 gastos_despues_conceptos = request.POST.getlist('gasto_despues_concepto[]')
                 gastos_despues_socios = request.POST.getlist('gasto_despues_socio[]')
+                gastos_despues_montos_bs = request.POST.getlist('gasto_despues_monto_bs[]')
                 total_gastos_despues = Decimal('0.00')
                 lista_gastos_despues = []
                 for i, concepto in enumerate(gastos_despues_conceptos):
@@ -4355,10 +4356,12 @@ def taquilla_liquidar(request):
                         continue
                     raw_m = gastos_despues_montos[i] if i < len(gastos_despues_montos) else '0'
                     val_m = _parsear_monto_decimal(raw_m)
+                    raw_bs = gastos_despues_montos_bs[i] if i < len(gastos_despues_montos_bs) else ''
+                    val_bs = _parsear_monto_decimal(raw_bs) if (raw_bs or '').strip() else None
                     es_socio = (gastos_despues_socios[i] == '1') if i < len(gastos_despues_socios) else False
                     if val_m > 0:
                         total_gastos_despues += val_m
-                        lista_gastos_despues.append((concepto_limpio, val_m, es_socio))
+                        lista_gastos_despues.append((concepto_limpio, val_m, es_socio, val_bs))
 
                 # ⭐ NETO A PAGAR
                 neto_usd = (subtotal_sin_seguro - total_gastos_antes - monto_empresa_usd - total_gastos_despues).quantize(Decimal('0.01'))
@@ -4431,11 +4434,12 @@ def taquilla_liquidar(request):
                         tipo='antes',
                     )
 
-                for concepto, monto, es_socio in lista_gastos_despues:
+                for concepto, monto, es_socio, monto_bs in lista_gastos_despues:
                     GastoLiquidacion.objects.create(
                         liquidacion=liquidacion,
                         concepto=concepto,
                         monto_usd=monto,
+                        monto_bs=monto_bs,
                         tipo='despues',
                         pertenece_ingresos_socio=es_socio,
                     )
@@ -4606,6 +4610,7 @@ def api_datos_liquidacion(request):
                     gastos_despues_data.append({
                         'concepto': g.concepto,
                         'monto_usd': float(g.monto_usd),
+                        'monto_bs': float(g.monto_bs) if g.monto_bs is not None else None, 
                         'pertenece_ingresos_socio': bool(g.pertenece_ingresos_socio),
                     })
 
@@ -4807,6 +4812,15 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
     gastos_ingresos_socio = [
         g for g in gastos if g.pertenece_ingresos_socio
     ]
+    
+    total_ingresos_socio_bs_exacto = sum(
+        (
+            g.monto_bs if g.monto_bs is not None
+            else (g.monto_usd * tasa_liquidacion if tasa_liquidacion > 0 else Decimal('0.00'))
+        )
+        for g in gastos_ingresos_socio
+    )
+    
     total_ingresos_socio_usd = sum(
         (g.monto_usd for g in gastos_ingresos_socio), Decimal('0.00')
     )
@@ -4846,6 +4860,14 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
     )
     total_gastos_despues_normales_usd = sum(
         (g.monto_usd for g in gastos_despues_normales), Decimal('0.00')
+    )
+    
+    total_gastos_despues_normales_bs_exacto = sum(
+        (
+            g.monto_bs if g.monto_bs is not None
+            else (g.monto_usd * tasa_liquidacion if tasa_liquidacion > 0 else Decimal('0.00'))
+        )
+        for g in gastos_despues_normales
     )
 
     total_pasajeros_listin = len(boletos_detalle) + menores_listin.count()
@@ -4889,6 +4911,8 @@ def taquilla_liquidacion_detalle(request, liquidacion_id):
         'total_gastos_despues_normales_usd': total_gastos_despues_normales_usd,
         'total_pasajeros_listin': total_pasajeros_listin,
         'es_solo_lectura': es_solo_lectura,
+        'total_ingresos_socio_bs_exacto': total_ingresos_socio_bs_exacto,
+        'total_gastos_despues_normales_bs_exacto': total_gastos_despues_normales_bs_exacto,
     })
 
     

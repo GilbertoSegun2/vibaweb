@@ -513,7 +513,10 @@
                     <div class="text-end small">
                         <div><strong>N°:</strong> {{ gasto.id }}</div>
                         <div class="fw-bold">
-                            Total: ${{ gasto.monto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs. {{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}
+                            Total: ${{ gasto.monto_usd|floatformat:2 }}
+                            {% if gasto.monto_bs %} / Bs. {{ gasto.monto_bs|fmt_bs }}
+                            {% elif tasa_liquidacion > 0 %} / Bs. {{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}
+                            {% endif %}
                         </div>
                         <div>{{ liquidacion.fecha_liquidacion|date:"d/m/Y h:i A" }}</div>
                     </div>
@@ -818,7 +821,10 @@
             {% endif %}
             <div>NOTA DE DEBITO Nro: {{ nota_despues_num }}</div>
             <div style="font-size: 9.5px; margin-top: 1px;">
-                TOTAL: ${{ total_gastos_despues_normales_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ total_gastos_despues_normales_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}
+                TOTAL: ${{ total_gastos_despues_normales_usd|floatformat:2 }}
+                {% if total_gastos_despues_normales_bs_exacto %} / Bs.{{ total_gastos_despues_normales_bs_exacto|fmt_bs }}
+                {% elif tasa_liquidacion > 0 %} / Bs.{{ total_gastos_despues_normales_usd|a_bs:tasa_liquidacion|fmt_bs }}
+                {% endif %}
             </div>
         </div>
         <div class="sep"></div>
@@ -833,7 +839,11 @@
         {% for gasto in gastos_despues_normales %}
         <div class="fila-kv">
             <span>{{ gasto.concepto|truncatechars:22|upper }}</span>
-            <span>${{ gasto.monto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+            <span>${{ gasto.monto_usd|floatformat:2 }}
+                {% if gasto.monto_bs %} / Bs.{{ gasto.monto_bs|fmt_bs }}
+                {% elif tasa_liquidacion > 0 %} / Bs.{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}
+                {% endif %}
+            </span>
         </div>
         {% endfor %}
         <div class="sep"></div>
@@ -872,12 +882,20 @@
         {% for gasto in gastos_ingresos_socio %}
         <div class="fila-kv">
             <span>{{ gasto.concepto|truncatechars:18|upper }}</span>
-            <span>${{ gasto.monto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+            <span>${{ gasto.monto_usd|floatformat:2 }}
+                {% if gasto.monto_bs %} / Bs.{{ gasto.monto_bs|fmt_bs }}
+                {% elif tasa_liquidacion > 0 %} / Bs.{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}
+                {% endif %}
+            </span>
         </div>
         {% endfor %}
         <div class="fila-kv" style="margin-top: 2px;">
             <span>TOTAL SOCIO:</span>
-            <span>${{ total_ingresos_socio_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ total_ingresos_socio_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+            <span>${{ total_ingresos_socio_usd|floatformat:2 }}
+                {% if total_ingresos_socio_bs_exacto %} / Bs.{{ total_ingresos_socio_bs_exacto|fmt_bs }}
+                {% elif tasa_liquidacion > 0 %} / Bs.{{ total_ingresos_socio_usd|a_bs:tasa_liquidacion|fmt_bs }}
+                {% endif %}
+            </span>
         </div>
         <div class="sep"></div>
         <div style="font-size: 8.5px; text-align: right;">
