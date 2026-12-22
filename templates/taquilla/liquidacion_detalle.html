@@ -730,7 +730,11 @@
         {% if gasto.tipo == 'despues' %}
             <div class="fila-kv">
                 <span>{{ gasto.concepto|truncatechars:22|upper }}</span>
-                <span>-${{ gasto.monto_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / -{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}</span>
+                <span>-${{ gasto.monto_usd|floatformat:2 }}
+                    {% if gasto.monto_bs %} / -{{ gasto.monto_bs|fmt_bs }}
+                    {% elif tasa_liquidacion > 0 %} / -{{ gasto.monto_usd|a_bs:tasa_liquidacion|fmt_bs }}
+                    {% endif %}
+                </span>
             </div>
         {% endif %}
     {% endfor %}
@@ -867,7 +871,10 @@
             {% endif %}
             <div>NOTA DE DEBITO Nro: {{ nota_socio_num }}</div>
             <div style="font-size: 9.5px; margin-top: 1px;">
-                TOTAL: ${{ total_ingresos_socio_usd|floatformat:2 }}{% if tasa_liquidacion > 0 %} / Bs.{{ total_ingresos_socio_usd|a_bs:tasa_liquidacion|fmt_bs }}{% endif %}
+                TOTAL: ${{ total_ingresos_socio_usd|floatformat:2 }}
+                {% if total_ingresos_socio_bs_exacto %} / Bs.{{ total_ingresos_socio_bs_exacto|fmt_bs }}
+                {% elif tasa_liquidacion > 0 %} / Bs.{{ total_ingresos_socio_usd|a_bs:tasa_liquidacion|fmt_bs }}
+                {% endif %}
             </div>
         </div>
         <div class="sep"></div>
