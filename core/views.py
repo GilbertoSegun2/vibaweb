@@ -54,6 +54,9 @@ from .utils import (
 )
 from .sms import enviar_sms_compra
 
+from django.http import JsonResponse
+from django.views.decorators.http import require_GET
+
 
 # ============================================================
 # FUNCIONES AUXILIARES DE SEGURIDAD Y TRAMOS
@@ -5974,3 +5977,34 @@ def _estado_compras_web():
         "Te esperamos en nuestras taquillas."
     )
     return permitidas, mensaje
+    
+@require_GET
+def manifest_json(request):
+    data = {
+        "name": "Viba-Web",
+        "short_name": "Viba-Web",
+        "description": "Venta de boletos de autobús en línea",
+        "start_url": "/",
+        "display": "standalone",
+        "orientation": "portrait",
+        "background_color": "#ffffff",
+        "theme_color": "#003366",
+        "lang": "es-VE",
+        "dir": "ltr",
+        "scope": "/",
+        "icons": [
+            {
+                "src": "/static/img/pwa/icon-192x192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+            },
+            {
+                "src": "/static/img/pwa/icon-512x512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+            },
+        ],
+    }
+    response = JsonResponse(data, content_type="application/manifest+json")
+    response["Cache-Control"] = "public, max-age=3600"
+    return response
