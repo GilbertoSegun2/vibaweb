@@ -57,6 +57,8 @@ from .sms import enviar_sms_compra
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
+# ~ from .utils import obtener_ordenes_tramo, asiento_esta_disponible_en_tramo
+
 
 # ============================================================
 # FUNCIONES AUXILIARES DE SEGURIDAD Y TRAMOS
@@ -152,34 +154,38 @@ def detalle_viaje(request, viaje_id):
         messages.warning(request, "Apreciado cliente: El tiempo limite de compra Web para esta salida a finalizado.")
         return redirect('core:inicio')
     
+    # ⭐ PARCHE: reserva_inicio siempre definido (sin UnboundLocalError)
+    ahora_dt = timezone.now()
     minutos_reserva = int(obtener_parametro('101', default=10))
     reserva_inicio_str = request.session.get('reserva_inicio')
-    
+
     if reserva_inicio_str:
         try:
             reserva_inicio = datetime.fromisoformat(reserva_inicio_str)
-            expira_en = reserva_inicio + timedelta(minutes=minutos_reserva)
-            
-            if timezone.now() > expira_en:
-                liberar_reservas_vencidas(viaje=viaje)
-                request.session.pop('reserva_inicio', None)
-                messages.warning(request, "Tu tiempo de reserva ha expirado. Selecciona de nuevo.")
-                return redirect('core:inicio')
-            
-            segundos_restantes = int((expira_en - timezone.now()).total_seconds())
-            
-            Asiento.objects.filter(
-                viaje=viaje,
-                estado='reservado',
-                reservado_por=request.user
-            ).update(reservado_hasta=expira_en)
-            
+            if timezone.is_naive(reserva_inicio):
+                reserva_inicio = timezone.make_aware(reserva_inicio, timezone.get_current_timezone())
         except (ValueError, TypeError):
-            request.session['reserva_inicio'] = timezone.now().isoformat()
-            segundos_restantes = minutos_reserva * 60
+            reserva_inicio = ahora_dt
+            request.session['reserva_inicio'] = reserva_inicio.isoformat()
     else:
-        request.session['reserva_inicio'] = timezone.now().isoformat()
-        segundos_restantes = minutos_reserva * 60
+        reserva_inicio = ahora_dt
+        request.session['reserva_inicio'] = reserva_inicio.isoformat()
+
+    expira_en = reserva_inicio + timedelta(minutes=minutos_reserva)
+
+    if ahora_dt > expira_en:
+        liberar_reservas_vencidas(viaje=viaje)
+        request.session.pop('reserva_inicio', None)
+        messages.warning(request, "Tu tiempo de reserva ha expirado. Selecciona de nuevo.")
+        return redirect('core:inicio')
+
+    segundos_restantes = max(0, int((expira_en - ahora_dt).total_seconds()))
+
+    Asiento.objects.filter(
+        viaje=viaje,
+        estado='reservado',
+        reservado_por=request.user,
+    ).update(reservado_hasta=expira_en)
 
     liberar_reservas_vencidas(viaje=viaje)
 
@@ -224,7 +230,27 @@ def detalle_viaje(request, viaje_id):
     asientos = viaje.asientos.order_by('piso', 'fila', 'columna')
     asientos_por_piso = {}
     
+    parada_origen = viaje.ruta.paradas.filter(oficina_id=origen_id).first()
+    parada_destino = viaje.ruta.paradas.filter(oficina_id=destino_id).first()
+
     for asiento in asientos:
+        if asiento.tipo == 'asiento' and parada_origen and parada_destino:
+            disponible_para_tramo = asiento_esta_disponible_en_tramo(
+                asiento.id, viaje.id, parada_origen.orden, parada_destino.orden
+            )
+        else:
+            disponible_para_tramo = False
+
+        if asiento.estado in ['reservado', 'bloqueado'] and asiento.reservado_por != request.user:
+            disponible_para_tramo = False
+
+        # ⭐ estado_efectivo: si está 'disponible' pero el tramo está ocupado, se pinta como 'vendido'
+        asiento.estado_efectivo = asiento.estado
+        if asiento.estado == 'disponible' and not disponible_para_tramo:
+            asiento.estado_efectivo = 'vendido'
+
+        asiento.disponible_para_tramo = disponible_para_tramo
+
         piso = asiento.piso
         if piso not in asientos_por_piso: asientos_por_piso[piso] = {}
         fila = asiento.fila
@@ -245,10 +271,7 @@ def detalle_viaje(request, viaje_id):
             estado__in=['pendiente_verificacion', 'confirmada']
         ).order_by('-fecha_creacion').first()
 
-    if reserva_inicio_str:
-        expiracion_iso = (reserva_inicio + timedelta(minutes=minutos_reserva)).isoformat()
-    else:
-        expiracion_iso = (timezone.now() + timedelta(minutes=minutos_reserva)).isoformat()
+    expiracion_iso = expira_en.isoformat()
     
     # ⭐ Calcular nombres de origen y destino
     origen_nombre = None
@@ -273,6 +296,8 @@ def detalle_viaje(request, viaje_id):
         'expiracion_iso': expiracion_iso,
         'origen_nombre': origen_nombre,
         'destino_nombre': destino_nombre,
+        'origen_id': origen_id,         # ⭐ NUEVO
+        'destino_id': destino_id,       # ⭐ NUEVO
     })
 
 # ============================================================
@@ -593,26 +618,78 @@ def perfil(request):
 def reservar_asientos(request):
     viaje_id = request.POST.get('viaje_id')
     asientos_ids = request.POST.getlist('asientos[]')
-    if not viaje_id or not asientos_ids: return JsonResponse({'ok': False, 'error': 'Faltan datos.'}, status=400)
+    if not viaje_id or not asientos_ids:
+        return JsonResponse({'ok': False, 'error': 'Faltan datos.'}, status=400)
+
     max_puestos = int(obtener_parametro('103', default=5))
-    if len(asientos_ids) > max_puestos: return JsonResponse({'ok': False, 'error': f'Solo puedes reservar hasta {max_puestos} puestos.'}, status=400)
+    if len(asientos_ids) > max_puestos:
+        return JsonResponse({'ok': False, 'error': f'Solo puedes reservar hasta {max_puestos} puestos.'}, status=400)
+
     cliente = getattr(request.user, 'cliente', None)
-    if not cliente: return JsonResponse({'ok': False, 'error': 'Debes completar tu perfil.'}, status=400)
+    if not cliente:
+        return JsonResponse({'ok': False, 'error': 'Debes completar tu perfil.'}, status=400)
+
     try:
         with transaction.atomic():
-            asientos = Asiento.objects.select_for_update().filter(id__in=asientos_ids, viaje_id=viaje_id, tipo='asiento')
-            if asientos.count() != len(asientos_ids): return JsonResponse({'ok': False, 'error': 'Asientos no existen.'}, status=400)
-            no_disponibles = [a.numero for a in asientos if a.estado != 'disponible']
-            
-            # ⭐ PRIORIDAD 3: TONO BANCO EN ERRORES
-            if no_disponibles: 
-                return JsonResponse({'ok': False, 'error': 'Estimado cliente: los asientos solicitados ya no se encuentran disponibles. Es posible que otra persona los haya reservado. Por favor, elija otros.'}, status=400)
-            
+            viaje = Viaje.objects.select_related('ruta').filter(id=viaje_id).first()
+            if not viaje:
+                return JsonResponse({'ok': False, 'error': 'El viaje no existe.'}, status=400)
+
+            # ⭐ Órdenes del tramo (desde sesión/POST)
+            origen_id = request.POST.get('origen') or request.session.get('busqueda_origen_id')
+            destino_id = request.POST.get('destino') or request.session.get('busqueda_destino_id')
+
+            orden_origen, orden_destino = None, None
+            if origen_id and destino_id:
+                try:
+                    orden_origen, orden_destino = obtener_ordenes_tramo(viaje, int(origen_id), int(destino_id))
+                except (TypeError, ValueError):
+                    orden_origen, orden_destino = None, None
+
+            # ⭐ Si falta el tramo, no se puede validar solapamiento
+            if orden_origen is None or orden_destino is None:
+                return JsonResponse(
+                    {'ok': False, 'error': 'Falta el tramo (origen/destino). Vuelve a buscar el viaje.'},
+                    status=400,
+                )
+
+            asientos = Asiento.objects.select_for_update().filter(
+                id__in=asientos_ids, viaje_id=viaje_id, tipo='asiento'
+            )
+            if asientos.count() != len(asientos_ids):
+                return JsonResponse({'ok': False, 'error': 'Asientos no existen.'}, status=400)
+
+            # ⭐ Validación de tramo (bloqueado / no disponible / solapamiento)
+            for asiento in asientos:
+                if asiento.estado == 'bloqueado':
+                    return JsonResponse(
+                        {'ok': False, 'error': f'El asiento {asiento.numero} está bloqueado.'},
+                        status=400,
+                    )
+                if asiento.estado == 'reservado' and asiento.reservado_por_id == request.user.id:
+                    continue
+                if asiento.estado != 'disponible' or not asiento_esta_disponible_en_tramo(
+                    asiento.id, viaje.id, orden_origen, orden_destino
+                ):
+                    return JsonResponse(
+                        {'ok': False, 'error': f'El asiento {asiento.numero} ya no está disponible para este tramo.'},
+                        status=400,
+                    )
+
             minutos = int(obtener_parametro('101', default=10))
             vence = timezone.now() + timedelta(minutes=minutos)
-            Asiento.objects.filter(id__in=asientos_ids).update(estado='reservado', reservado_hasta=vence, reservado_por=request.user)
-        return JsonResponse({'ok': True, 'vence': vence.isoformat(), 'minutos': minutos, 'cantidad': len(asientos_ids)})
-    except Exception as e: return JsonResponse({'ok': False, 'error': str(e)}, status=500)
+            Asiento.objects.filter(id__in=asientos_ids).update(
+                estado='reservado', reservado_hasta=vence, reservado_por=request.user
+            )
+
+        return JsonResponse({
+            'ok': True,
+            'vence': vence.isoformat(),
+            'minutos': minutos,
+            'cantidad': len(asientos_ids),
+        })
+    except Exception as e:
+        return JsonResponse({'ok': False, 'error': str(e)}, status=500)
 
 @require_POST
 @login_required
@@ -1399,24 +1476,36 @@ def taquilla_inicio(request):
             fecha = datetime.strptime(fecha_str, '%Y-%m-%d').date()
             oficina_origen = Oficina.objects.get(id=origen_id)
             oficina_destino = Oficina.objects.get(id=destino_id)
-            
-            viajes_del_dia = Viaje.objects.filter(
-                fecha=fecha, estado='programado', cerrado_venta=False
-            ).select_related('ruta', 'bus')
+
+            viajes_del_dia = (
+                Viaje.objects.filter(
+                    fecha=fecha,
+                    estado='programado',
+                    cerrado_venta=False,
+                    ruta__activa=True,
+                )
+                .select_related('ruta', 'bus')
+                .prefetch_related('ruta__paradas__oficina')
+                .order_by('hora')
+            )
 
             for viaje in viajes_del_dia:
-                parada_origen = viaje.ruta.paradas.filter(oficina=oficina_origen).first()
-                parada_destino = viaje.ruta.paradas.filter(oficina=oficina_destino).first()
-                
+                paradas = list(viaje.ruta.paradas.all())  # ✅ usa el prefetch
+                parada_origen = next((p for p in paradas if p.oficina_id == oficina_origen.id), None)
+                parada_destino = next((p for p in paradas if p.oficina_id == oficina_destino.id), None)
+
                 if parada_origen and parada_destino and parada_origen.orden < parada_destino.orden:
-                    tarifa = Tarifa.objects.filter(origen=oficina_origen, destino=oficina_destino, activa=True).first()
+                    tarifa = Tarifa.objects.filter(
+                        origen=oficina_origen, destino=oficina_destino, activa=True
+                    ).first()
                     disponibles = viaje.asientos.filter(estado='disponible').count()
-                    
+
                     viajes_con_info.append({
-                        'viaje': viaje, 'tarifa': tarifa,
+                        'viaje': viaje,
+                        'tarifa': tarifa,
                         'precio_usd': tarifa.monto_usd if tarifa else 0,
                         'precio_bs': (tarifa.monto_usd * tasa_bcv) if tarifa and tasa_bcv else 0,
-                        'disponibles': disponibles
+                        'disponibles': disponibles,
                     })
         except (ValueError, Oficina.DoesNotExist):
             messages.error(request, "Formato de fecha o datos inválidos.")
@@ -1426,6 +1515,11 @@ def taquilla_inicio(request):
         destino_obj = Oficina.objects.filter(id=destino_id).first()
         destino_seleccionado_nombre = destino_obj.nombre if destino_obj else None
 
+    origen_seleccionado_nombre = None
+    if origen_id:
+        origen_obj = Oficina.objects.filter(id=origen_id).first()
+        origen_seleccionado_nombre = origen_obj.nombre if origen_obj else None
+
     return render(request, 'taquilla/inicio.html', {
         'empleado': empleado, 'oficinas': oficinas,
         'viajes_con_info': viajes_con_info,
@@ -1433,6 +1527,7 @@ def taquilla_inicio(request):
         'destino_seleccionado': int(destino_id) if destino_id else None,
         'destino_seleccionado_nombre': destino_seleccionado_nombre,
         'fecha_seleccionada': fecha_str, 'tasa_bcv': tasa_bcv,
+        'origen_seleccionado_nombre': origen_seleccionado_nombre,
     })
 
 @login_required
@@ -1498,7 +1593,12 @@ def taquilla_mapa(request, viaje_id):
 
     if not destino_id:
         # Rescate automático absoluto (primer ingreso): toma el ÚLTIMO destino de la ruta del viaje
-        ultimo_destino = viaje.ruta.paradas.exclude(oficina_id=origen_id).last()
+        ultimo_destino = (
+            viaje.ruta.paradas
+            .exclude(oficina_id=origen_id)
+            .order_by('orden')
+            .last()
+        )
         if ultimo_destino:
             destino_id = ultimo_destino.oficina_id
         else:
@@ -1515,19 +1615,47 @@ def taquilla_mapa(request, viaje_id):
         messages.error(request, "Ruta no válida para este tramo.")
         return redirect('core:taquilla_inicio')
 
+    # ⭐ Rebotar si el tramo está invertido (origen con orden mayor que destino)
+    if parada_origen.orden >= parada_destino.orden:
+        # Limpiar el destino de sesión para que no se quede pegado
+        request.session.pop(f'taquilla_destino_{viaje_id}', None)
+        messages.error(request, "El sentido del tramo no coincide con la ruta de este viaje. Verifica el origen y el destino.")
+        return redirect('core:taquilla_inicio')
+
     tarifa = Tarifa.objects.filter(origen_id=origen_id, destino_id=destino_id, activa=True).first()
     tasa_bcv = obtener_parametro('107', default=0)
     valor_seguro = obtener_parametro('100', default=0)
 
     asientos = list(viaje.asientos.order_by('piso', 'fila', 'columna'))
 
-    # Precargamos boletos activos en una sola consulta para evitar N+1
+    # ⭐ Precargamos boletos activos con relaciones para saber oficina/vendedor
     boletos_activos_map = {}
     for b in Boleto.objects.filter(
         viaje=viaje,
         estado__in=['vendido', 'usado', 'pendiente_verificacion', 'liquidado']
-    ).select_related('transaccion'):
-        boletos_activos_map[b.asiento_id] = b
+    ).select_related(
+        'asiento',
+        'vendido_por',
+        'transaccion',
+        'transaccion__oficina_venta',
+        'transaccion__vendido_por',
+    ):
+        boletos_activos_map.setdefault(b.asiento_id, b)
+
+    def _nombre_usuario(user_obj):
+        if not user_obj:
+            return ''
+        return user_obj.get_full_name() or user_obj.username
+
+    def _es_empleado(user_obj):
+        if not user_obj:
+            return False
+        try:
+            return bool(user_obj.usuarioempresa)
+        except UsuarioEmpresa.DoesNotExist:
+            return False
+
+    reporte_salida = []
 
     conteo = {
         'libres': 0,
@@ -1553,13 +1681,59 @@ def taquilla_mapa(request, viaje_id):
         if asiento.estado in ['reservado', 'bloqueado'] and asiento.reservado_por != request.user:
             disponible_para_tramo = False
 
+        # ⭐ estado_efectivo: si está 'disponible' pero el tramo está ocupado, se pinta como 'vendido'
+        asiento.estado_efectivo = asiento.estado
+        if asiento.estado == 'disponible' and not disponible_para_tramo:
+            asiento.estado_efectivo = 'vendido'
+
         asiento.estado_real = asiento.estado
         asiento.disponible_para_tramo = disponible_para_tramo
         asiento.info_pasajero = None
+        asiento.es_venta_web = False
+        asiento.oficina_venta_texto = ''
+        asiento.vendido_por_texto = ''
+        asiento.info_venta = ''
 
         boleto = boletos_activos_map.get(asiento.id)
-        if asiento.estado in ['vendido', 'usado', 'pendiente_verificacion'] and boleto:
-            asiento.info_pasajero = f"{boleto.pasajero_nombre} ({boleto.numero_boleto})"
+        if asiento.estado_efectivo in ['vendido', 'usado', 'pendiente_verificacion'] and boleto:
+            asiento.info_pasajero = f"{boleto.pasajero_nombre} ({boleto.numero_boleto or boleto.codigo_qr})"
+
+            tx = boleto.transaccion
+            oficina_obj = getattr(tx, 'oficina_venta', None)
+            vendedor_obj = getattr(tx, 'vendido_por', None) or boleto.vendido_por
+            es_emp = _es_empleado(vendedor_obj)
+            asiento.es_venta_web = (oficina_obj is None and not es_emp)
+            if asiento.es_venta_web:
+                asiento.oficina_venta_texto = 'WEB'
+                asiento.vendido_por_texto = _nombre_usuario(vendedor_obj) or 'Cliente Web'
+                asiento.info_venta = f"WEB · Vendido por: {asiento.vendido_por_texto}"
+            else:
+                asiento.oficina_venta_texto = str(oficina_obj) if oficina_obj else 'Oficina sin asignar'
+                asiento.vendido_por_texto = _nombre_usuario(vendedor_obj) or 'Sin registro'
+                asiento.info_venta = f"Oficina {asiento.oficina_venta_texto} · Vendido por: {asiento.vendido_por_texto}"
+
+            oficina_venta_id = getattr(tx, 'oficina_venta_id', None)
+            if asiento.es_venta_web:
+                canal_grupo = 'web'
+            elif oficina_venta_id and oficina_venta_id != empleado.oficina_id:
+                canal_grupo = 'otra_oficina'
+            else:
+                canal_grupo = 'local'
+
+            reporte_salida.append({
+                'asiento_numero': asiento.numero,
+                'piso': asiento.piso,
+                'estado': boleto.get_estado_display(),
+                'estado_raw': boleto.estado,
+                'canal_grupo': canal_grupo,
+                'canal_label': 'WEB' if asiento.es_venta_web else 'Taquilla',
+                'oficina': asiento.oficina_venta_texto,
+                'vendido_por': asiento.vendido_por_texto,
+                'pasajero': boleto.pasajero_nombre,
+                'cedula': boleto.pasajero_cedula,
+                'boleto': boleto.numero_boleto or boleto.codigo_qr,
+                'tramo': f"{boleto.orden_origen or '?'}→{boleto.orden_destino or '?'}",
+            })
 
         # Clasificación para la barra resumida y el modal "Distribución"
         if asiento.tipo == 'asiento':
@@ -1621,6 +1795,7 @@ def taquilla_mapa(request, viaje_id):
         'expiracion_iso': expiracion_iso,
         'puede_vender': puede_vender,
         'conteo': conteo,
+        'reporte_salida': reporte_salida,   # ⭐ NUEVO
     })
 
 @login_required
@@ -2231,60 +2406,119 @@ def registro_usuario(request):
 def reservar_temporal(request):
     viaje_id = request.POST.get('viaje_id')
     asiento_id = request.POST.get('asiento_id')
-    
+
     if not viaje_id or not asiento_id:
         return JsonResponse({'ok': False, 'error': 'Faltan datos.'}, status=400)
-    
+
     cliente = getattr(request.user, 'cliente', None)
     empleado = getattr(request.user, 'usuarioempresa', None)
-    
+
     if not cliente and not empleado:
         return JsonResponse({'ok': False, 'error': 'Usuario no autorizado.'}, status=400)
-    
+
+    # ⭐ Leer origen/destino según el tipo de usuario
     if empleado:
         max_puestos = int(obtener_parametro('203', default=60))
         minutos = float(obtener_parametro('171', default=5))
+        origen_id = (
+            request.POST.get('origen_id')
+            or request.POST.get('origen')
+            or getattr(empleado.oficina, 'id', None)
+        )
+        destino_id = (
+            request.POST.get('destino_id')
+            or request.POST.get('destino')
+            or request.session.get(f'taquilla_destino_{viaje_id}')
+        )
     else:
         max_puestos = int(obtener_parametro('103', default=5))
         minutos = float(obtener_parametro('101', default=10))
-    
+        origen_id = (
+            request.POST.get('origen_id')
+            or request.POST.get('origen')
+            or request.session.get('busqueda_origen_id')
+        )
+        destino_id = (
+            request.POST.get('destino_id')
+            or request.POST.get('destino')
+            or request.session.get('busqueda_destino_id')
+        )
+
     vence = timezone.now() + timedelta(minutes=minutos)
-    
+
     try:
         with transaction.atomic():
+            viaje = Viaje.objects.select_related('ruta').filter(id=viaje_id).first()
+            if not viaje:
+                return JsonResponse({'ok': False, 'error': 'El viaje no existe.'}, status=404)
+
             asiento = Asiento.objects.select_for_update().get(id=asiento_id, viaje_id=viaje_id)
-            
+
             if asiento.tipo != 'asiento':
                 return JsonResponse({'ok': False, 'error': 'Esta posición no es un asiento.'}, status=400)
-            
-            if asiento.estado == 'reservado' and asiento.reservado_por == request.user:
+
+            if asiento.estado == 'bloqueado':
+                return JsonResponse({'ok': False, 'error': 'El asiento está bloqueado.'})
+
+            if asiento.estado == 'reservado' and asiento.reservado_por_id == request.user.id:
                 asiento.reservado_hasta = vence
-                asiento.save()
+                asiento.save(update_fields=['reservado_hasta'])
                 return JsonResponse({'ok': True, 'vence': vence.isoformat()})
-                
+
             asientos_actuales = Asiento.objects.filter(
-                viaje_id=viaje_id, estado='reservado', reservado_por=request.user, reservado_hasta__gt=timezone.now()
+                viaje_id=viaje_id,
+                estado='reservado',
+                reservado_por=request.user,
+                reservado_hasta__gt=timezone.now(),
             ).count()
-            
+
             if asientos_actuales >= max_puestos:
-                return JsonResponse({'ok': False, 'error': f'Ya tienes {asientos_actuales} asientos reservados. El máximo es {max_puestos}.'}, status=400)
-            
-            if asiento.estado != 'disponible':
-                # ⭐ PRIORIDAD 3: TONO BANCO
-                return JsonResponse({'ok': False, 'error': f'El puesto {asiento.numero} ya no está disponible. Es posible que alguien más lo haya tomado.'}, status=400)
-            
+                return JsonResponse({
+                    'ok': False,
+                    'error': f'Ya tienes {asientos_actuales} asientos reservados. El máximo es {max_puestos}.',
+                }, status=400)
+
+            orden_origen, orden_destino = None, None
+            if origen_id and destino_id:
+                try:
+                    orden_origen, orden_destino = obtener_ordenes_tramo(
+                        viaje, int(origen_id), int(destino_id)
+                    )
+                except (TypeError, ValueError):
+                    orden_origen, orden_destino = None, None
+
+            if orden_origen is None or orden_destino is None:
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'No se pudo identificar el tramo (origen/destino). Vuelve a buscar el viaje e inténtalo de nuevo.',
+                }, status=400)
+
+            if orden_origen >= orden_destino:
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'El sentido del tramo no coincide con la ruta de este viaje.',
+                }, status=400)
+
+            if asiento.estado != 'disponible' or not asiento_esta_disponible_en_tramo(
+                asiento.id, viaje.id, orden_origen, orden_destino
+            ):
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'El asiento ya no está disponible para este tramo.',
+                }, status=409)
+
             asiento.estado = 'reservado'
             asiento.reservado_hasta = vence
             asiento.reservado_por = request.user
-            asiento.save()
-            
+            asiento.save(update_fields=['estado', 'reservado_hasta', 'reservado_por'])
+
             asientos_sesion = request.session.get('asientos_seleccionados', [])
             if asiento.id not in asientos_sesion:
                 asientos_sesion.append(asiento.id)
                 request.session['asientos_seleccionados'] = asientos_sesion
-        
+
         return JsonResponse({'ok': True, 'vence': vence.isoformat()})
-    
+
     except Asiento.DoesNotExist:
         return JsonResponse({'ok': False, 'error': 'Asiento no encontrado.'}, status=404)
     except Exception as e:
@@ -2374,12 +2608,13 @@ def buscar_viajes(request):
         estado='programado',
         cerrado_venta=False,
         ruta__activa=True
-    ).select_related('ruta', 'bus')
+    ).select_related('ruta', 'bus').prefetch_related('ruta__paradas__oficina')
 
     viajes_validos = []
     for viaje in viajes_base:
-        parada_origen = viaje.ruta.paradas.filter(oficina=oficina_origen).first()
-        parada_destino = viaje.ruta.paradas.filter(oficina=oficina_destino).first()
+        paradas = list(viaje.ruta.paradas.all())  # ✅ usa el prefetch
+        parada_origen = next((p for p in paradas if p.oficina_id == oficina_origen.id), None)
+        parada_destino = next((p for p in paradas if p.oficina_id == oficina_destino.id), None)
 
         if parada_origen and parada_destino and parada_origen.orden < parada_destino.orden:
             viajes_validos.append(viaje)
@@ -6008,3 +6243,96 @@ def manifest_json(request):
     response = JsonResponse(data, content_type="application/manifest+json")
     response["Cache-Control"] = "public, max-age=3600"
     return response
+
+from django.views.decorators.http import require_GET
+
+@require_GET
+def api_destinos_disponibles(request):
+    origen_raw = request.GET.get('origen_id') or request.GET.get('origen')
+    fecha_str = (request.GET.get('fecha') or '').strip()
+    es_web = request.GET.get('contexto') == 'web'
+
+    try:
+        origen_id = int(origen_raw)
+        fecha = datetime.strptime(fecha_str, '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        return JsonResponse([], safe=False)
+
+    hoy = timezone.localdate()
+    if fecha < hoy:
+        return JsonResponse([], safe=False)
+
+    viajes_qs = Viaje.objects.filter(
+        fecha=fecha,
+        estado='programado',
+        cerrado_venta=False,
+        ruta__activa=True,
+    ).prefetch_related('ruta__paradas__oficina')
+
+    if es_web and fecha == hoy:
+        minutos_bloqueo = int(obtener_parametro('184', default=60))
+        hora_limite = (
+            datetime.combine(hoy, timezone.localtime(timezone.now()).time())
+            + timedelta(minutes=minutos_bloqueo)
+        ).time()
+        viajes_qs = viajes_qs.filter(hora__gt=hora_limite)
+
+    destinos_map = {}
+    for viaje in viajes_qs:
+        paradas = sorted(viaje.ruta.paradas.all(), key=lambda p: p.orden)
+        parada_origen = next((p for p in paradas if p.oficina_id == origen_id), None)
+        if not parada_origen:
+            continue
+        for p in paradas:
+            if p.orden > parada_origen.orden and p.oficina and p.oficina.activa:
+                destinos_map[p.oficina_id] = {
+                    'id': p.oficina_id,
+                    'nombre': p.oficina.nombre,
+                    'orden_min': min(
+                        destinos_map.get(p.oficina_id, {}).get('orden_min', p.orden),
+                        p.orden,
+                    ),
+                }
+
+    data = [
+        {'id': v['id'], 'nombre': v['nombre']}
+        for v in sorted(destinos_map.values(), key=lambda x: (x['orden_min'], x['nombre']))
+    ]
+    return JsonResponse(data, safe=False)
+    
+    
+ESTADOS_BLOQUEAN_TRAMO = ('vendido', 'usado', 'pendiente_verificacion', 'liquidado')
+
+
+def asiento_esta_disponible_en_tramo(asiento_id, viaje_id, nuevo_orden_origen, nuevo_orden_destino):
+    if nuevo_orden_origen is None or nuevo_orden_destino is None:
+        return False
+    if nuevo_orden_origen >= nuevo_orden_destino:
+        return False
+
+    from .models import Boleto
+    choque = Boleto.objects.filter(
+        viaje_id=viaje_id,
+        asiento_id=asiento_id,
+        estado__in=ESTADOS_BLOQUEAN_TRAMO,
+        orden_origen__isnull=False,
+        orden_destino__isnull=False,
+        orden_origen__lt=nuevo_orden_destino,
+        orden_destino__gt=nuevo_orden_origen,
+    ).exists()
+    return not choque
+
+
+def obtener_ordenes_tramo(viaje, origen_id, destino_id):
+    if not (viaje and origen_id and destino_id):
+        return None, None
+    try:
+        origen_int = int(origen_id)
+        destino_int = int(destino_id)
+        p_origen = viaje.ruta.paradas.filter(oficina_id=origen_int).first()
+        p_destino = viaje.ruta.paradas.filter(oficina_id=destino_int).first()
+        if p_origen and p_destino:
+            return p_origen.orden, p_destino.orden
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return None, None

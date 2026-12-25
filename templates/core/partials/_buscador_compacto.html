@@ -69,7 +69,7 @@
     <!-- Fecha -->
     <div class="search-compact-field">
         <i class="bi bi-calendar-event"></i>
-        <input type="date" name="fecha" value="{{ fecha|date:'Y-m-d'|default:'' }}" required>
+        <input type="date" name="fecha" id="fecha-compact" value="{{ fecha|date:'Y-m-d'|default:'' }}" required>
     </div>
 
     <button type="submit" class="btn-buscar-compact">
@@ -79,7 +79,7 @@
 
 <script>
 document.addEventListener("DOMContentLoaded", function() {
-    function setupAutocomplete(inputId, sugerenciasId, hiddenId) {
+    function setupAutocompleteOrigen(inputId, sugerenciasId, hiddenId) {
         const input = document.getElementById(inputId);
         const sugerencias = document.getElementById(sugerenciasId);
         const hidden = document.getElementById(hiddenId);
@@ -108,6 +108,7 @@ document.addEventListener("DOMContentLoaded", function() {
                                 input.value = oficina.nombre;
                                 hidden.value = oficina.id;
                                 sugerencias.style.display = 'none';
+                                hidden.dispatchEvent(new Event('change'));  // ⭐ dispara change en el hidden
                             });
                             sugerencias.appendChild(item);
                         });
@@ -119,7 +120,106 @@ document.addEventListener("DOMContentLoaded", function() {
             if (e.target !== input && !sugerencias.contains(e.target)) sugerencias.style.display = 'none';
         });
     }
-    setupAutocomplete('input-origen-compact', 'sugerencias-origen-compact', 'origen-id-compact');
-    setupAutocomplete('input-destino-compact', 'sugerencias-destino-compact', 'destino-id-compact');
+
+    function setupAutocompleteDestino(inputId, sugerenciasId, hiddenId) {
+        const input = document.getElementById(inputId);
+        const sugerencias = document.getElementById(sugerenciasId);
+        const hidden = document.getElementById(hiddenId);
+        const origenInput = document.getElementById('origen-id-compact');
+        const fechaInput = document.getElementById('fecha-compact');
+        let timeoutId;
+
+        input.addEventListener('input', function() {
+            clearTimeout(timeoutId);
+            const query = this.value;
+            if (query.length < 2) { sugerencias.style.display = 'none'; hidden.value = ''; return; }
+
+            timeoutId = setTimeout(() => {
+                const origenId = origenInput ? origenInput.value : '';
+                const fecha = fechaInput ? fechaInput.value : '';
+
+                // ⭐ Si hay origen + fecha, usar /api/destinos-disponibles/
+                if (origenId && fecha) {
+                    fetch(`/api/destinos-disponibles/?origen_id=${origenId}&fecha=${fecha}&contexto=web`)
+                        .then(response => response.json())
+                        .then(data => {
+                            sugerencias.innerHTML = '';
+                            const filtered = data.filter(d => d.nombre.toLowerCase().includes(query.toLowerCase()));
+                            if (filtered.length === 0) {
+                                sugerencias.innerHTML = '<div class="list-group-item text-muted">Sin resultados</div>';
+                                sugerencias.style.display = 'block';
+                                return;
+                            }
+                            filtered.forEach(destino => {
+                                const item = document.createElement('a');
+                                item.href = '#'; item.className = 'list-group-item list-group-item-action';
+                                item.textContent = destino.nombre;
+                                item.addEventListener('click', function(e) {
+                                    e.preventDefault();
+                                    input.value = destino.nombre;
+                                    hidden.value = destino.id;
+                                    sugerencias.style.display = 'none';
+                                });
+                                sugerencias.appendChild(item);
+                            });
+                            sugerencias.style.display = 'block';
+                        })
+                        .catch(error => console.error(error));
+                    return;
+                }
+
+                // Fallback: buscar todas las oficinas
+                fetch(`/api/buscar-oficinas/?q=${encodeURIComponent(query)}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        sugerencias.innerHTML = '';
+                        if (data.length === 0) {
+                            sugerencias.innerHTML = '<div class="list-group-item text-muted">Sin resultados</div>';
+                            sugerencias.style.display = 'block'; return;
+                        }
+                        data.forEach(oficina => {
+                            const item = document.createElement('a');
+                            item.href = '#'; item.className = 'list-group-item list-group-item-action';
+                            item.textContent = oficina.nombre;
+                            item.addEventListener('click', function(e) {
+                                e.preventDefault();
+                                input.value = oficina.nombre;
+                                hidden.value = oficina.id;
+                                sugerencias.style.display = 'none';
+                            });
+                            sugerencias.appendChild(item);
+                        });
+                        sugerencias.style.display = 'block';
+                    }).catch(error => console.error(error));
+            }, 300);
+        });
+
+        // Cuando cambia el origen o la fecha, si el destino actual ya no es válido, limpiarlo
+        function limpiarDestinoSiNoValido() {
+            const origenId = origenInput ? origenInput.value : '';
+            const fecha = fechaInput ? fechaInput.value : '';
+            if (!origenId || !fecha || !hidden.value) return;
+
+            fetch(`/api/destinos-disponibles/?origen_id=${origenId}&fecha=${fecha}&contexto=web`)
+                .then(response => response.json())
+                .then(data => {
+                    const existe = data.some(d => String(d.id) === String(hidden.value));
+                    if (!existe) {
+                        input.value = '';
+                        hidden.value = '';
+                    }
+                }).catch(() => {});
+        }
+
+        if (origenInput) origenInput.addEventListener('change', limpiarDestinoSiNoValido);
+        if (fechaInput) fechaInput.addEventListener('change', limpiarDestinoSiNoValido);
+
+        document.addEventListener('click', function(e) {
+            if (e.target !== input && !sugerencias.contains(e.target)) sugerencias.style.display = 'none';
+        });
+    }
+
+    setupAutocompleteOrigen('input-origen-compact', 'sugerencias-origen-compact', 'origen-id-compact');
+    setupAutocompleteDestino('input-destino-compact', 'sugerencias-destino-compact', 'destino-id-compact');
 });
 </script>

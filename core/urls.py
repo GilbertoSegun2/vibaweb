@@ -106,6 +106,10 @@ urlpatterns = [
     path('taquilla/api/bloquear-asiento-reprogramar/', views.taquilla_bloquear_asiento_reprogramar, name='taquilla_bloquear_asiento_reprogramar'),
     path('taquilla/api/liberar-asiento-reprogramar/', views.taquilla_liberar_asiento_reprogramar, name='taquilla_liberar_asiento_reprogramar'),
 
+
+    path('api/destinos-disponibles/', views.api_destinos_disponibles, name='api_destinos_disponibles'),
+
+
     # ============================================================
     # ⭐ MÓDULO DE LIQUIDACIONES DE SALIDA
     # ============================================================

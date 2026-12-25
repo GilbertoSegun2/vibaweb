@@ -48,14 +48,12 @@
                 <div class="col-md-3">
                     <label class="form-label">Destino</label>
                     <!-- ⭐ ID AGREGADO: id="destino" -->
-                    <select name="destino" id="destino" class="form-select" required>
+                    <select name="destino" id="destino" class="form-select" data-selected="{{ destino_seleccionado|default:'' }}" required>
                         <option value="">Seleccione destino...</option>
                         {% for oficina in oficinas %}
-                            {% if oficina.id != empleado.oficina.id %}
-                                <option value="{{ oficina.id }}" {% if destino_seleccionado == oficina.id %}selected{% endif %}>
-                                    {{ oficina.nombre }}
-                                </option>
-                            {% endif %}
+                            <option value="{{ oficina.id }}" {% if destino_seleccionado == oficina.id %}selected{% endif %}>
+                                {{ oficina.nombre }}
+                            </option>
                         {% endfor %}
                     </select>
                 </div>
@@ -95,7 +93,7 @@
                         <!-- Información del Tramo -->
                         <p class="mb-2">
                             <i class="bi bi-geo-alt-fill text-danger"></i> 
-                            Desde <strong>{{ empleado.oficina.nombre }}</strong>
+                            Desde <strong>{{ origen_seleccionado_nombre|default:empleado.oficina.nombre }}</strong>
                             {% if destino_seleccionado_nombre %}
                                 → <strong>{{ destino_seleccionado_nombre }}</strong>
                             {% endif %}
@@ -149,36 +147,48 @@
 document.addEventListener("DOMContentLoaded", function() {
     const comboOrigen = document.getElementById('origen');
     const comboDestino = document.getElementById('destino');
+    const comboFecha = document.querySelector('input[name="fecha"]');  // ⭐ fecha
+    const btnBuscar = document.querySelector('form button[type="submit"]');
 
-    if (comboOrigen && comboDestino) {
-        function cargarDestinos(origenId) {
-            comboDestino.innerHTML = '<option value="">Cargando...</option>';
-            
-            fetch(`/api/destinos-populares/?origen_id=${origenId}`)
-                .then(response => response.json())
-                .then(data => {
-                    comboDestino.innerHTML = '';
-                    data.forEach((destino, index) => {
-                        const option = document.createElement('option');
-                        option.value = destino.id;
-                        option.textContent = destino.nombre;
-                        if (index === 0) option.selected = true;
-                        comboDestino.appendChild(option);
-                    });
-                })
-                .catch(error => {
-                    console.error('Error al cargar destinos:', error);
-                    comboDestino.innerHTML = '<option value="">Error al cargar</option>';
-                });
+    if (!comboOrigen || !comboDestino) return;
+
+    async function actualizarDestinos() {
+        const origenId = comboOrigen.value;
+        const fecha = comboFecha ? comboFecha.value : '';
+        const destinoActual = comboDestino.value || comboDestino.dataset.selected || '';
+
+        if (!origenId || !fecha) {
+            comboDestino.innerHTML = '<option value="">Seleccione destino...</option>';
+            return;
         }
 
-        comboOrigen.addEventListener('change', function() {
-            cargarDestinos(this.value);
-        });
+        comboDestino.innerHTML = '<option value="">Cargando...</option>';
 
-        if (comboOrigen.value) {
-            cargarDestinos(comboOrigen.value);
+        try {
+            const res = await fetch(`/api/destinos-disponibles/?origen_id=${origenId}&fecha=${fecha}`);
+            const destinos = await res.json();
+
+            comboDestino.innerHTML = '<option value="">Seleccione destino...</option>';
+            destinos.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.id;
+                opt.textContent = d.nombre;
+                if (d.id == destinoActual) opt.selected = true;
+                comboDestino.appendChild(opt);
+            });
+comboDestino.dataset.selected = '';  // ⭐ limpiar después de usar
+        } catch (err) {
+            console.error('Error al cargar destinos:', err);
+            comboDestino.innerHTML = '<option value="">Error al cargar</option>';
         }
+    }
+
+    comboOrigen.addEventListener('change', actualizarDestinos);
+    if (comboFecha) comboFecha.addEventListener('change', actualizarDestinos);
+
+    // Carga inicial si ya hay origen + fecha
+    if (comboOrigen.value && (!comboFecha || comboFecha.value)) {
+        actualizarDestinos();
     }
 });
 </script>

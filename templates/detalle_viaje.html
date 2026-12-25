@@ -207,6 +207,25 @@
         border-bottom-color: #a71d2a;
         cursor: not-allowed;
     }
+    
+    /* ⭐ Vendido por WEB (turquesa + W en esquina) */
+    .asiento.vendido.vendido-web {
+        position: relative;
+        background: #f5c2c7;
+        border-color: #0dcaf0;
+        border-bottom-color: #087990;
+        box-shadow: inset 0 0 0 1px rgba(13, 202, 240, 0.55);
+    }
+    .asiento.vendido.vendido-web::after {
+        content: "W";
+        position: absolute;
+        top: 1px;
+        right: 3px;
+        font-size: 0.55rem;
+        font-weight: 900;
+        line-height: 1;
+        color: #055160;
+    }
 
     .asiento.reservado {
         background: #ffe5d0;
@@ -809,9 +828,14 @@
         <span>VENDIDOS: <span class="badge bg-danger fs-6">{{ conteo.vendidos_total }}</span></span>
         <span>ABORDADOS: <span class="badge bg-primary fs-6">{{ conteo.abordados }}</span></span>
     </div>
-    <button type="button" class="btn btn-outline-dark btn-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalDistribucionButacas">
-        <i class="bi bi-grid-3x3-gap-fill me-1"></i> Distribución
-    </button>
+        <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-outline-primary btn-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalReporteSalida">
+            <i class="bi bi-table me-1"></i> Reporte salida
+        </button>
+        <button type="button" class="btn btn-outline-dark btn-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalDistribucionButacas">
+            <i class="bi bi-grid-3x3-gap-fill me-1"></i> Distribución
+        </button>
+    </div>
 </div>
 
 <!-- MODAL DISTRIBUCIÓN DE BUTACAS (SOLO TAQUILLA) -->
@@ -901,13 +925,21 @@
         </a>
     </div>
 </div>
-
+{% if user.usuarioempresa %}
+<div class="d-flex flex-wrap align-items-center gap-3 bg-white border rounded px-3 py-2 mb-3 small shadow-sm">
+    <span><i class="bi bi-geo-alt-fill text-primary"></i> <strong>Origen:</strong> {{ origen_nombre|default:viaje.ruta.origen.nombre }}</span>
+    <span><i class="bi bi-geo-fill text-danger"></i> <strong>Destino:</strong> {{ destino_nombre|default:"—" }}</span>
+    <span class="text-muted ms-auto"><strong>Fecha:</strong> {{ viaje.fecha|date:'d/m/Y' }} · {{ viaje.hora|hora_am_pm }}</span>
+</div>
+{% endif %}
 <div class="row">
     <!-- ============================================================ -->
     <!-- 1. MAPA DEL BUS (ANCHO COMPLETO EN TAQUILLA, CENTRAL EN WEB) -->
     <!-- ============================================================ -->
     <div class="{% if user.usuarioempresa %}col-12 mb-3{% else %}col-lg-6 order-lg-2 mb-3{% endif %}">
-        <div class="mapa-bus {% if user.usuarioempresa %}modo-taquilla{% endif %}">
+        <div class="mapa-bus {% if user.usuarioempresa %}modo-taquilla{% endif %}"
+			 data-origen-id="{{ origen_id|default:'' }}"
+			 data-destino-id="{{ destino_id|default:'' }}">
             <div class="bus-frente">
                 <span class="bus-frente__cabina" title="Conductor">
                     <svg viewBox="0 0 120 90" width="70" height="52" xmlns="http://www.w3.org/2000/svg" aria-label="Conductor">
@@ -942,24 +974,30 @@
                         {% for asiento in asientos %}
                             {% if asiento.columna == 3 %}<div class="pasillo"></div>{% endif %}
                             {% if asiento.tipo == 'asiento' %}
-                                <button type="button" class="asiento
-                                        {% if asiento.estado == 'disponible' %}disponible{% endif %}
-                                        {% if asiento.estado == 'vendido' %}vendido{% endif %}
-                                        {% if asiento.estado == 'usado' %}usado{% endif %}
-                                        {% if asiento.estado == 'pendiente_verificacion' %}pendiente_verificacion{% endif %}
-                                        {% if asiento.estado == 'reservado' %}
-                                            {% if asiento.reservado_por_id == usuario_id %}
-                                                seleccionado
-                                            {% else %}
-                                                reservado
-                                            {% endif %}
-                                        {% endif %}
-                                        {% if asiento.estado == 'bloqueado' %}bloqueado{% endif %}"
-                                    data-asiento-id="{{ asiento.id }}" data-asiento-numero="{{ asiento.numero }}" data-asiento-lado="{{ asiento.lado }}"
-                                    {% if asiento.estado != 'disponible' and asiento.reservado_por_id != usuario_id %}disabled{% endif %}
-                                    title="{% if user.usuarioempresa and asiento.estado == 'vendido' and asiento.info_pasajero %}Asiento {{ asiento.numero }} - {{ asiento.info_pasajero }}{% elif user.usuarioempresa and asiento.estado == 'usado' and asiento.info_pasajero %}Asiento {{ asiento.numero }} (Abordado) - {{ asiento.info_pasajero }}{% elif user.usuarioempresa and asiento.estado == 'pendiente_verificacion' and asiento.info_pasajero %}Asiento {{ asiento.numero }} (En verificación) - {{ asiento.info_pasajero }}{% else %}Asiento {{ asiento.numero }} ({{ asiento.get_lado_display }}) — {% if asiento.estado == 'reservado' and asiento.reservado_por_id == usuario_id %}Tu selección{% elif asiento.estado == 'reservado' %}Apartado temporalmente{% elif asiento.estado == 'bloqueado' %}Asiento bloqueado{% else %}{{ asiento.get_estado_display }}{% endif %}{% endif %}">
-                                    {{ asiento.numero }}
-                                </button>
+                            <button type="button" class="asiento
+									{% if asiento.estado_efectivo == 'disponible' %}disponible{% endif %}
+									{% if asiento.estado_efectivo == 'vendido' %}vendido{% endif %}
+									{% if asiento.estado_efectivo == 'vendido' and asiento.es_venta_web %}vendido-web{% endif %}
+									{% if asiento.estado_efectivo == 'usado' %}usado{% endif %}
+									{% if asiento.estado_efectivo == 'pendiente_verificacion' %}pendiente_verificacion{% endif %}
+									{% if asiento.estado_efectivo == 'reservado' %}
+										{% if asiento.reservado_por_id == usuario_id %}
+											seleccionado
+										{% else %}
+											reservado
+										{% endif %}
+									{% endif %}
+									{% if asiento.estado_efectivo == 'bloqueado' %}bloqueado{% endif %}"
+								data-asiento-id="{{ asiento.id }}"
+								data-asiento-numero="{{ asiento.numero }}"
+								data-asiento-lado="{{ asiento.lado }}"
+								data-info-venta="{{ asiento.info_venta|default:'' }}"
+								data-es-web="{% if asiento.es_venta_web %}1{% else %}0{% endif %}"
+								data-pasajero="{{ asiento.info_pasajero|default:'' }}"
+								{% if asiento.estado_efectivo != 'disponible' and asiento.reservado_por_id != usuario_id %}disabled{% endif %}
+								title="{% if user.usuarioempresa and asiento.info_venta %}Asiento {{ asiento.numero }} — {% if asiento.es_venta_web %}Vendido (WEB){% else %}{{ asiento.info_venta }}{% endif %}{% if asiento.info_pasajero %} · {{ asiento.info_pasajero }}{% endif %}{% elif user.usuarioempresa and asiento.estado_efectivo == 'vendido' and asiento.info_pasajero %}Asiento {{ asiento.numero }} - {{ asiento.info_pasajero }}{% elif user.usuarioempresa and asiento.estado_efectivo == 'usado' and asiento.info_pasajero %}Asiento {{ asiento.numero }} (Abordado) - {{ asiento.info_pasajero }}{% elif user.usuarioempresa and asiento.estado_efectivo == 'pendiente_verificacion' and asiento.info_pasajero %}Asiento {{ asiento.numero }} (En verificación) - {{ asiento.info_pasajero }}{% else %}Asiento {{ asiento.numero }} ({{ asiento.get_lado_display }}) — {% if asiento.estado_efectivo == 'reservado' and asiento.reservado_por_id == usuario_id %}Tu selección{% elif asiento.estado_efectivo == 'reservado' %}Apartado temporalmente{% elif asiento.estado_efectivo == 'bloqueado' %}Asiento bloqueado{% else %}{{ asiento.get_estado_display }}{% endif %}{% endif %}">
+								{{ asiento.numero }}
+							</button>
                             {% elif asiento.tipo == 'escalera' %}
                                 <div class="asiento especial" title="Escaleras"><i class="bi bi-arrow-up-down"></i></div>
                             {% elif asiento.tipo == 'baño' %}
@@ -1258,6 +1296,80 @@
     </div>
 </div>
 
+{% if user.usuarioempresa %}
+<!-- ⭐ MODAL INSPECCIÓN DE PUESTO (TAQUILLA) ⭐ -->
+<div class="modal fade" id="modalInspeccionAsiento" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content shadow">
+            <div class="modal-header bg-dark text-white py-2">
+                <h6 class="modal-title fw-bold">Asiento <span id="insp-asiento"></span></h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body small">
+                <p class="mb-1"><strong>Canal:</strong> <span id="insp-canal"></span></p>
+                <p class="mb-1"><strong>Venta:</strong> <span id="insp-venta"></span></p>
+                <p class="mb-0"><strong>Pasajero:</strong> <span id="insp-pasajero"></span></p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ⭐ MODAL REPORTE DE SALIDA (TAQUILLA) ⭐ -->
+<div class="modal fade" id="modalReporteSalida" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content shadow">
+            <div class="modal-header bg-primary text-white py-2">
+                <h6 class="modal-title fw-bold">
+                    <i class="bi bi-table me-1"></i> Reporte de ocupación — {{ viaje.ruta.nombre }} ({{ viaje.fecha|date:'d/m/Y' }})
+                </h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body p-2">
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                    <button type="button" class="btn btn-sm btn-outline-dark active" onclick="filtrarReporteSalida('todos', this)">Todos ({{ reporte_salida|length }})</button>
+                    <button type="button" class="btn btn-sm btn-outline-info" onclick="filtrarReporteSalida('web', this)">WEB</button>
+                    <button type="button" class="btn btn-sm btn-outline-success" onclick="filtrarReporteSalida('local', this)">Esta oficina</button>
+                    <button type="button" class="btn btn-sm btn-outline-warning" onclick="filtrarReporteSalida('otra_oficina', this)">Otras oficinas</button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped table-bordered align-middle small mb-0" id="tablaReporteSalida">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Puesto</th>
+                                <th>Estado</th>
+                                <th>Canal</th>
+                                <th>Oficina</th>
+                                <th>Vendido por</th>
+                                <th>Pasajero</th>
+                                <th>Boleto</th>
+                                <th>Tramo</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for fila in reporte_salida %}
+                            <tr data-canal="{{ fila.canal_grupo }}">
+                                <td class="fw-bold">{{ fila.asiento_numero }}</td>
+                                <td>{{ fila.estado }}</td>
+                                <td>{{ fila.canal_label }}</td>
+                                <td>{{ fila.oficina }}</td>
+                                <td>{{ fila.vendido_por }}</td>
+                                <td>{{ fila.pasajero }} ({{ fila.cedula }})</td>
+                                <td>{{ fila.boleto }}</td>
+                                <td>{{ fila.tramo }}</td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="8" class="text-center text-muted">Sin puestos ocupados en esta salida.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+
 <script>
 document.addEventListener("DOMContentLoaded", function() {
     console.log("⭐ DOM completamente cargado. Inicializando selector de asientos...");
@@ -1330,10 +1442,6 @@ document.addEventListener("DOMContentLoaded", function() {
     var INTERVALO_RENOVACION = 20000;  
     var TIEMPO_INACTIVIDAD = 120000;
 
-    const urlParams = new URLSearchParams(window.location.search);
-    const ORIGEN_ID = urlParams.get('origen') || "{{ request.session.busqueda_origen_id }}";
-    const DESTINO_ID = urlParams.get('destino') || "{{ request.session.busqueda_destino_id }}";
-
     const seleccionados = new Set();
     let ultimaActividad = Date.now();
     let intervaloRenovacion = null;
@@ -1377,12 +1485,63 @@ document.addEventListener("DOMContentLoaded", function() {
         document.addEventListener(evento, () => { ultimaActividad = Date.now(); });
     });
 
-    function reservarAsientoTemporal(asientoId) {
+    const mapaEl = document.querySelector('.mapa-bus');
+    const urlParams = new URLSearchParams(window.location.search);
+    const ORIGEN_ID = (mapaEl && mapaEl.dataset.origenId)
+        || urlParams.get('origen')
+        || "{{ origen_id|default:'' }}"
+        || "{{ request.session.busqueda_origen_id|default:'' }}";
+    const DESTINO_ID = (mapaEl && mapaEl.dataset.destinoId)
+        || urlParams.get('destino')
+        || "{{ destino_id|default:'' }}"
+        || "{{ request.session.busqueda_destino_id|default:'' }}";
+        
+    // ============================================================
+    // ⭐ INSPECCIÓN DE PUESTO + FILTRO REPORTE DE SALIDA (TAQUILLA)
+    // ============================================================
+    if (ES_TAQUILLA && mapaEl) {
+        mapaEl.addEventListener('mousedown', function(e) {
+            const btn = e.target.closest('button.asiento[disabled]');
+            if (!btn) return;
+            const infoVenta = btn.dataset.infoVenta || 'Sin información de oficina/vendedor';
+            const pasajero = btn.dataset.pasajero || '—';
+            const esWeb = btn.dataset.esWeb === '1';
+
+            document.getElementById('insp-asiento').textContent = btn.dataset.asientoNumero || '';
+            document.getElementById('insp-canal').textContent = esWeb ? 'WEB' : 'Taquilla';
+            document.getElementById('insp-venta').textContent = infoVenta;
+            document.getElementById('insp-pasajero').textContent = pasajero;
+            new bootstrap.Modal(document.getElementById('modalInspeccionAsiento')).show();
+        });
+    }
+
+    window.filtrarReporteSalida = function(canal, btn) {
+        document.querySelectorAll('#modalReporteSalida [onclick^="filtrarReporteSalida"]').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        document.querySelectorAll('#tablaReporteSalida tbody tr[data-canal]').forEach(tr => {
+            tr.style.display = (canal === 'todos' || tr.dataset.canal === canal) ? '' : 'none';
+        });
+    };
+
+	function reservarAsientoTemporal(asientoId) {
+        const params = new URLSearchParams({
+            viaje_id: VIAJE_ID,
+            asiento_id: asientoId,
+        });
+        if (ORIGEN_ID) params.append('origen_id', ORIGEN_ID);
+        if (DESTINO_ID) params.append('destino_id', DESTINO_ID);
+
         return fetch(URL_RESERVAR_TEMPORAL, {
             method: 'POST',
             headers: { 'X-CSRFToken': getCookie('csrftoken') },
-            body: new URLSearchParams({ 'viaje_id': VIAJE_ID, 'asiento_id': asientoId })
-        }).then(response => response.json());
+            body: params,
+        }).then(async (response) => {
+            const data = await response.json();
+            if (!response.ok && !data.error) {
+                data.error = `Error HTTP ${response.status}`;
+            }
+            return data;
+        });
     }
 
     function renovarReserva() {
@@ -1493,6 +1652,7 @@ document.addEventListener("DOMContentLoaded", function() {
     }
     
     window.liberarAsientosAntesDeSalir = function() {
+        if (!ES_TAQUILLA) return;  // ⭐ Solo taquilla libera al salir
         const token = getCookie('csrftoken');
         if (token) {
             const formData = new FormData();

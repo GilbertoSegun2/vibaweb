@@ -1293,3 +1293,39 @@ class ReimpresionBoleto(models.Model):
 
     def __str__(self):
         return f"Reimpresión #{self.id} - Boleto {self.boleto.numero_boleto}"
+        
+# ============================================================
+# ⭐ TASA DE CAMBIO BCV — HISTÓRICO Y PROGRAMACIÓN
+# ============================================================
+class TasaCambio(models.Model):
+    """
+    Histórico de tasas BCV. La tasa vigente se promueve a Parametro 107/108
+    desde aquí (ver utils.promover_tasa_bcv_programada).
+
+    - es_programada=True  → tasa publicada >=16:00, entra en vigor el día siguiente.
+    - es_programada=False → tasa ya vigente o histórica.
+    """
+    MONEDA_CHOICES = [('USD', 'USD')]
+    MODO_CHOICES = [('AUTO', 'Automático'), ('MANUAL', 'Manual')]
+
+    moneda = models.CharField(max_length=10, choices=MONEDA_CHOICES, default='USD')
+    fuente = models.CharField(max_length=30, default='BCV')
+    modo = models.CharField(max_length=10, choices=MODO_CHOICES, default='AUTO')
+    valor = models.DecimalField(max_digits=14, decimal_places=4)
+    fecha_vigencia = models.DateField(db_index=True)
+    es_programada = models.BooleanField(default=False)
+    activa = models.BooleanField(default=True)
+    observacion = models.CharField(max_length=255, blank=True, default='')
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Tasa de Cambio"
+        verbose_name_plural = "Tasas de Cambio"
+        ordering = ['-fecha_vigencia', '-creado_en']
+        indexes = [
+            models.Index(fields=['moneda', 'fecha_vigencia', 'activa']),
+        ]
+
+    def __str__(self):
+        tag = " (programada)" if self.es_programada else ""
+        return f"{self.moneda} {self.valor} @ {self.fecha_vigencia}{tag}"

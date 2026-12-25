@@ -4,16 +4,13 @@ from django.utils import timezone
 from datetime import datetime, timedelta
     
 def tasa_bcv(request):
-    """Agrega la tasa BCV actual a todos los templates y verifica su actualización diaria."""
-    from .utils import verificar_y_actualizar_bcv_automatico
-    
-    # ⚡ Ejecuta el chequeo automático diario de forma transparente
-    verificar_y_actualizar_bcv_automatico()
-    
+    """
+    Agrega la tasa BCV vigente a todos los templates sin bloquear requests.
+    ⭐ NO ejecuta scraping ni comandos. Solo lectura.
+    """
     return {
         'tasa_bcv': obtener_tasa_bcv(),
     }
-
 
 def expiracion_reserva(request):
     """Agrega la fecha de expiración de la reserva (si existe)."""

@@ -127,33 +127,74 @@ def liberar_reservas_vencidas(viaje=None, usuario=None):
     
 def obtener_tasa_bcv():
     """
-    Devuelve la tasa BCV del día (parámetro 107).
-    Si no existe, es 0 o no es numérica, devuelve None.
-    Acepta valores numéricos o de texto (con coma o punto decimal).
+    Devuelve la tasa BCV vigente.
+
+    Orden de resolución:
+    1. Parametro 107 (valor_numerico) — lectura rápida, siempre actualizado por
+       promover_tasa_bcv_programada() o por actualizar_bcv.
+    2. Si 107 es 0/None, busca en TasaCambio la más reciente con
+       fecha_vigencia <= hoy y activa=True (fallback sin escritura).
+    3. Fallback final: valor_texto de 107 (compatibilidad con datos viejos).
+
+    Devuelve None si no hay tasa válida.
     """
-    from .models import Parametro
+    from decimal import Decimal
+    from .models import Parametro, TasaCambio
+    from django.utils import timezone
+
+    # 1. Camino rápido: Parametro 107
     try:
         p = Parametro.objects.get(codigo='107', activo=True)
-        
-        # 1. Intentar con valor_numerico
         if p.valor_numerico is not None and p.valor_numerico > 0:
             return p.valor_numerico
-        
-        # 2. Si no, intentar con valor_texto (por si se guardó como texto)
-        if p.valor_texto:
-            try:
-                # Limpiar comas y puntos (formato venezolano: 879,12 -> 879.12)
-                texto_limpio = p.valor_texto.replace('.', '').replace(',', '.')
-                valor = float(texto_limpio)
-                if valor > 0:
-                    return valor
-            except (ValueError, TypeError):
-                pass
-                
     except Parametro.DoesNotExist:
-        pass
-    return None
+        p = None
 
+    # 2. Fallback: TasaCambio (sin promover, solo lectura)
+    hoy = timezone.localtime(timezone.now()).date()
+    tasa_obj = (
+        TasaCambio.objects
+        .filter(moneda='USD', activa=True, fecha_vigencia__lte=hoy)
+        .order_by('-fecha_vigencia', '-es_programada', '-creado_en')
+        .first()
+    )
+    if tasa_obj and tasa_obj.valor and Decimal(str(tasa_obj.valor)) > 0:
+        return tasa_obj.valor
+
+    # 3. Fallback final: valor_texto de 107 (datos heredados)
+    if p and p.valor_texto:
+        try:
+            texto_limpio = p.valor_texto.replace('.', '').replace(',', '.')
+            valor = float(texto_limpio)
+            if valor > 0:
+                return valor
+        except (ValueError, TypeError):
+            pass
+
+    return None
+    
+def verificar_y_actualizar_bcv_automatico():
+    """
+    ⭐ Wrapper seguro SIN scraping en vivo.
+
+    Solo promueve lo ya guardado en TasaCambio. NO llama a
+    call_command('actualizar_bcv') ni hace requests al BCV.
+
+    - Si 108 != hoy, intenta promover desde TasaCambio.
+    - Nunca lanza excepción (errores se loguean silenciosamente).
+    - Diseñada para llamarse desde context_processor o cron de activación.
+    """
+    try:
+        resultado = promover_tasa_bcv_programada()
+        if resultado:
+            print(
+                f"✅ Tasa BCV promovida: {resultado.valor} "
+                f"(vigencia {resultado.fecha_vigencia})"
+            )
+        return resultado
+    except Exception as e:
+        print(f"Aviso: No se pudo promover la tasa BCV: {e}")
+        return None
 
 def convertir_a_bs(monto_usd, tasa=None):
     """
@@ -221,83 +262,83 @@ def generar_codigo_qr():
     import uuid
     return uuid.uuid4().hex[:16].upper()
     
+
+ESTADOS_BLOQUEAN_TRAMO = ('vendido', 'usado', 'pendiente_verificacion', 'liquidado')
 def asiento_esta_disponible_en_tramo(asiento_id, viaje_id, nuevo_orden_origen, nuevo_orden_destino):
     """
-    Verifica si un asiento está disponible para un tramo específico.
-    Aplica la regla de choque de tramos.
+    True si el asiento está libre para el tramo [nuevo_orden_origen, nuevo_orden_destino].
+    Bloquea si existe un Boleto activo que se solape con ese tramo.
     """
+    if nuevo_orden_origen is None or nuevo_orden_destino is None:
+        return False
+    if nuevo_orden_origen >= nuevo_orden_destino:
+        return False
+
     from .models import Boleto
-    
-    # Buscamos si hay algún boleto vendido en este asiento para este viaje
-    # que choque con el tramo que queremos vender.
     choque = Boleto.objects.filter(
         viaje_id=viaje_id,
         asiento_id=asiento_id,
-        estado__in=['vendido', 'pendiente_verificacion'],
-        orden_origen__lt=nuevo_orden_destino,   # El viejo se sube antes de que el nuevo se baje
-        orden_destino__gt=nuevo_orden_origen    # El viejo se baja después de que el nuevo se sube
+        estado__in=ESTADOS_BLOQUEAN_TRAMO,
+        orden_origen__isnull=False,
+        orden_destino__isnull=False,
+        orden_origen__lt=nuevo_orden_destino,
+        orden_destino__gt=nuevo_orden_origen,
     ).exists()
+    return not choque
     
-    return not choque # Si hay choque, devuelve False (Ocupado). Si no, True (Libre).
-    
-def verificar_y_actualizar_bcv_automatico():
+def promover_tasa_bcv_programada(fecha_referencia=None):
     """
-    Verifica la tasa BCV vigente para el día actual en Venezuela.
-    - Si ya cambió el día (ej. llegó las 00:01 AM) y hay una tasa programada, la activa automáticamente.
-    - Si falta la tasa del día, intenta consultar el BCV.
+    Promueve a Parametro 107/108 la tasa más reciente en TasaCambio
+    con fecha_vigencia <= fecha_referencia (hora local de Venezuela).
+
+    - Idempotente: si 107/108 ya coinciden con la tasa más reciente, no hace UPDATE.
+    - Marca es_programada=False en la tasa promovida.
+    - Devuelve el TasaCambio promovido (o None si no hay tasa válida).
     """
-    from django.core.management import call_command
+    from decimal import Decimal
+    from django.db import transaction
     from django.utils import timezone
-    from datetime import timedelta
-    from .models import Parametro
-    
-    try:
-        ahora_ve = timezone.localtime(timezone.now())
-        hoy_str = ahora_ve.strftime('%Y-%m-%d')
-        
-        # 1. Verificar la fecha de la tasa vigente actual (Parámetro 108)
-        param_fecha = Parametro.objects.filter(codigo='108').first()
-        fecha_vigente = param_fecha.valor_texto if param_fecha else None
-        
-        # Si la tasa vigente NO es la de hoy (es de un día anterior)
-        if not fecha_vigente or fecha_vigente != hoy_str:
-            # 2. Buscar si tenemos una tasa programada para hoy (Parámetro 109 y 110)
-            param_prog_f = Parametro.objects.filter(codigo='110').first()
-            fecha_prog = param_prog_f.valor_texto if param_prog_f else None
-            
-            param_prog = Parametro.objects.filter(codigo='109', activo=True).first()
-            
-            if param_prog and fecha_prog == hoy_str and param_prog.valor_numerico:
-                # ¡Llegó el nuevo día! Promovemos la tasa programada a tasa vigente oficial (Parámetro 107 y 108)
-                param_tasa, _ = Parametro.objects.get_or_create(
-                    codigo='107',
-                    defaults={'descripcion': 'Tasa BCV del día (Bs. por USD)', 'tipo': 'numero', 'activo': True}
-                )
-                param_tasa.valor_numerico = param_prog.valor_numerico
-                param_tasa.save()
-                
-                if not param_fecha:
-                    param_fecha = Parametro.objects.create(
-                        codigo='108', descripcion='Fecha a la que corresponde la tasa BCV', tipo='texto', activo=True
-                    )
-                param_fecha.valor_texto = hoy_str
-                param_fecha.save()
-                
-                print(f"✅ Tasa BCV activada automáticamente para hoy ({hoy_str}): {param_prog.valor_numerico}")
-            else:
-                # Si no hay tasa programada para hoy, intentamos consultar al BCV
-                call_command('actualizar_bcv')
-                
-        # 3. Si ya tenemos la tasa de hoy vigente, pero ya son las 4 PM o más de hoy,
-        # asegurémonos de descargar la tasa para mañana y guardarla como programada.
-        if ahora_ve.hour >= 16:
-            mañana_str = (ahora_ve.date() + timedelta(days=1)).strftime('%Y-%m-%d')
-            param_prog_f = Parametro.objects.filter(codigo='110').first()
-            if not param_prog_f or param_prog_f.valor_texto != mañana_str:
-                call_command('actualizar_bcv')
-                
-    except Exception as e:
-        print(f"Aviso: No se pudo verificar o actualizar la tasa BCV automáticamente: {e}")
+    from .models import Parametro, TasaCambio
+
+    hoy = fecha_referencia or timezone.localtime(timezone.now()).date()
+    hoy_str = hoy.strftime('%Y-%m-%d')
+
+    with transaction.atomic():
+        tasa_obj = (
+            TasaCambio.objects.select_for_update()
+            .filter(moneda='USD', activa=True, fecha_vigencia__lte=hoy)
+            .order_by('-fecha_vigencia', '-es_programada', '-creado_en')
+            .first()
+        )
+        if not tasa_obj or tasa_obj.valor is None or Decimal(str(tasa_obj.valor)) <= 0:
+            return None
+
+        valor_dec = Decimal(str(tasa_obj.valor))
+
+        p_107, _ = Parametro.objects.select_for_update().get_or_create(
+            codigo='107',
+            defaults={'descripcion': 'Tasa BCV (última conocida)', 'tipo': 'numero', 'activo': True},
+        )
+        p_108, _ = Parametro.objects.select_for_update().get_or_create(
+            codigo='108',
+            defaults={'descripcion': 'Fecha de última actualización de tasa BCV', 'tipo': 'texto', 'activo': True},
+        )
+
+        # ⭐ Solo actualiza si hay cambio real (idempotencia)
+        if p_108.valor_texto != hoy_str or p_107.valor_numerico != valor_dec:
+            p_107.valor_numerico = valor_dec
+            p_107.activo = True
+            p_107.save(update_fields=['valor_numerico', 'activo'])
+
+            p_108.valor_texto = tasa_obj.fecha_vigencia.strftime('%Y-%m-%d')
+            p_108.activo = True
+            p_108.save(update_fields=['valor_texto', 'activo'])
+
+        if tasa_obj.es_programada and tasa_obj.fecha_vigencia <= hoy:
+            tasa_obj.es_programada = False
+            tasa_obj.save(update_fields=['es_programada'])
+
+        return tasa_obj
         
 def generar_numero_boleto(oficina, es_continuo=False):
     """
