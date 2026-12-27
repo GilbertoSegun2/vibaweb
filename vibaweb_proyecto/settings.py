@@ -1,14 +1,11 @@
 """
 Django settings for vibaweb_proyecto project.
-...
 """
 
 from pathlib import Path
 import os
 import dj_database_url
 from decouple import config, Csv
-import urllib.parse as urlparse
-from urllib.parse import urlparse
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -34,12 +31,12 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'django.contrib.humanize',
-    
+
     # Terceros
     'pwa',
     'import_export',
-    'anymail',  # ⭐ NUEVO: Integración con Resend
-    
+    'anymail',  # Integración con Resend
+
     # Local
     'core',
 ]
@@ -53,11 +50,11 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    
-    # ⭐ MIDDLEWARES PERSONALIZADOS DE VIBA-WEB
-    'core.middleware.SesionUnicaMiddleware',      # Controla sesión única
-    'core.middleware.SessionTimeoutMiddleware',   # Controla inactividad
-    'core.middleware.NoCacheMiddleware',          # Evita caché en páginas protegidas
+
+    # MIDDLEWARES PERSONALIZADOS DE VIBA-WEB
+    'core.middleware.SesionUnicaMiddleware',
+    'core.middleware.SessionTimeoutMiddleware',
+    'core.middleware.NoCacheMiddleware',
     'core.middleware.LimpiarMensajesMiddleware',
     'core.middleware.DynamicTemplateMiddleware',
 ]
@@ -69,9 +66,9 @@ TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
         'DIRS': [
-            BASE_DIR / 'templates' / 'marino_guerrero', # ⭐ La carpeta de MG
-            BASE_DIR / 'templates' / 'expresos_merida', # ⭐ La carpeta de Mérida
-            BASE_DIR / 'templates',                     # ⭐ La carpeta raíz (fallback)
+            BASE_DIR / 'templates' / 'marino_guerrero',
+            BASE_DIR / 'templates' / 'expresos_merida',
+            BASE_DIR / 'templates',
         ],
         'APP_DIRS': True,
         'OPTIONS': {
@@ -93,13 +90,31 @@ WSGI_APPLICATION = 'vibaweb_proyecto.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.0/ref/settings/#databases
 
-# Si estamos en producción (Railway) usa la URL de la base de datos
-if 'DATABASE_URL' in os.environ:
+raw_db_url = (os.environ.get('DATABASE_URL') or os.environ.get('MYSQL_URL') or '').strip()
+IS_RAILWAY = bool(os.environ.get('RAILWAY_ENVIRONMENT') or raw_db_url or os.environ.get('MYSQLHOST'))
+
+if raw_db_url.startswith(('mysql://', 'mysql2://', 'postgres://', 'postgresql://')):
     DATABASES = {
-        'default': dj_database_url.config(conn_max_age=600, conn_health_checks=True)
+        'default': dj_database_url.parse(
+            raw_db_url,
+            conn_max_age=600,
+            conn_health_checks=True,
+        )
+    }
+elif os.environ.get('MYSQLHOST'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': os.environ.get('MYSQLDATABASE', 'railway'),
+            'USER': os.environ.get('MYSQLUSER', 'root'),
+            'PASSWORD': os.environ.get('MYSQLPASSWORD', ''),
+            'HOST': os.environ.get('MYSQLHOST'),
+            'PORT': os.environ.get('MYSQLPORT', '3306'),
+            'CONN_MAX_AGE': 600,
+            'CONN_HEALTH_CHECKS': True,
+        }
     }
 else:
-    # Base de datos local (desarrollo)
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.mysql',
@@ -150,44 +165,30 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
-# Default primary key field type
-# https://docs.djangoproject.com/en/5.0/ref/settings/#default-auto-field
-
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # ============================================================
 # SEGURIDAD: CONFIGURACIÓN DE SESIONES (Estilo Bancario)
 # ============================================================
 
-# ⭐ COOKIE PURA: La sesión muere cuando el usuario cierra el navegador
-# Solo vive en la memoria RAM. Si cierra la ventana, la cookie desaparece.
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
-
-# ⭐ SEGURIDAD: La cookie solo se puede leer desde el servidor (no desde JavaScript)
-# Protege contra ataques XSS.
 SESSION_COOKIE_HTTPONLY = True
 
-# ⭐ SEGURIDAD: La cookie solo viaja por HTTPS.
-# En local (http://127.0.0.1) esto rompe el login, así que solo se activa en producción.
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
 
-# Tiempo máximo de inactividad absoluta (2 horas por defecto)
-# El middleware personalizado (SessionTimeoutMiddleware) se encarga de los 10/5 minutos.
 SESSION_COOKIE_AGE = 7200
 
 # ============================================================
 # CONFIGURACIÓN CSRF (Para formularios y AJAX)
 # ============================================================
 CSRF_TRUSTED_ORIGINS = config(
-    'CSRF_TRUSTED_ORIGINS', 
-    default='http://127.0.0.1:8000,http://localhost:8000', 
+    'CSRF_TRUSTED_ORIGINS',
+    default='http://127.0.0.1:8000,http://localhost:8000',
     cast=Csv()
 )
 
-# ⭐ NUEVO: Si estamos en producción (Railway), permitir el dominio real
-# Verificamos DATABASE_URL, que es la variable que Railway siempre define.
-if 'DATABASE_URL' in os.environ:
+if IS_RAILWAY:
     ALLOWED_HOSTS += [
         'boletoexpreso.com',
         'www.boletoexpreso.com',
@@ -195,6 +196,9 @@ if 'DATABASE_URL' in os.environ:
         'www.expresosmerida.net',
         'aeroviasdevenezuela.com',
         'www.aeroviasdevenezuela.com',
+        'globalenlinea.net',
+        'www.globalenlinea.net',
+        'web-production-9925b9be.up.railway.app',
         '.up.railway.app',
     ]
     CSRF_TRUSTED_ORIGINS += [
@@ -204,6 +208,9 @@ if 'DATABASE_URL' in os.environ:
         'https://www.expresosmerida.net',
         'https://aeroviasdevenezuela.com',
         'https://www.aeroviasdevenezuela.com',
+        'https://globalenlinea.net',
+        'https://www.globalenlinea.net',
+        'https://web-production-9925b9be.up.railway.app',
         'https://web-production-d0d92.up.railway.app',
     ]
     CSRF_COOKIE_SECURE = True
@@ -267,7 +274,6 @@ LOGGING = {
 # ============================================================
 # CONFIGURACIÓN DE CORREO (Anymail + Resend)
 # ============================================================
-# Usamos Anymail para integración limpia y profesional con Resend
 EMAIL_BACKEND = "anymail.backends.resend.EmailBackend"
 
 ANYMAIL = {
