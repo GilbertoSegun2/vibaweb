@@ -1,9 +1,180 @@
 {% load static %}
-<!-- ⭐ HERO PERSONALIZADO (Compartido entre ambos inicios) -->
-<div class="hero-merida text-center py-5" style="background: linear-gradient(135deg, #0F75BB, #26AAE1); color: white; border-radius: 0 0 20px 20px; position: relative; overflow: hidden;">
-    <div class="container position-relative z-1">
-        <img src="{% static 'img/iconos/logo_merida.png' %}" alt="Expresos Mérida" height="90" class="mb-3 bg-white rounded-pill p-2 shadow-sm">
-        <h1 class="display-4 fw-bold">{{ bienvenida_titulo }}</h1>
-        <p class="lead mb-0">{{ bienvenida_subtitulo }}</p>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,800&family=Orbitron:wght@800;900&display=swap" rel="stylesheet">
+
+<div class="hero-merida position-relative overflow-hidden text-white" style="
+    background:
+      radial-gradient(circle at 78% 26%, rgba(250, 204, 21, 0.16) 0%, rgba(250, 204, 21, 0) 42%),
+      linear-gradient(115deg, rgba(4, 24, 66, 0.94) 0%, rgba(12, 58, 128, 0.86) 52%, rgba(7, 37, 92, 0.84) 100%),
+      url('{% static 'img/merida/fondo.png' %}') center / cover no-repeat;
+    min-height: 38vh;
+    display: flex;
+    align-items: center;
+    border-radius: 0 0 22px 22px;
+    padding-bottom: 56px;
+    box-shadow: 0 14px 34px rgba(4, 24, 66, 0.30);
+">
+  <div class="container position-relative z-1 py-3 px-4 px-md-5">
+    <div class="row align-items-center justify-content-between g-3 g-lg-4">
+      <div class="col-md-5 col-lg-5 text-center text-md-start ps-md-3 ps-lg-4">
+        <div class="d-inline-flex align-items-center gap-2 px-3 py-1 mb-2 rounded-pill"
+             style="background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(125, 211, 252, 0.32); backdrop-filter: blur(6px); font-size: 0.78rem; letter-spacing: 0.03em; color: #e0f2fe;">
+          <span style="width: 7px; height: 7px; border-radius: 50%; background: #facc15; display: inline-block;"></span>
+          Ruta Andina · Viba-Web
+        </div>
+
+        {% if navbar_icono and navbar_icono|slice:":3" != "bi-" %}
+          <img src="{% static 'img/iconos/' %}{{ navbar_icono }}"
+               alt="{{ bienvenida_titulo|default:'EXPRESOS MÉRIDA C.A.' }}"
+               class="mb-2 d-block mx-auto mx-md-0 hero-merida-logo"
+               style="max-height: 82px; width: auto; object-fit: contain; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));">
+        {% endif %}
+
+        {% with titulo=bienvenida_titulo|default:"EXPRESOS MÉRIDA C.A." %}
+          <div class="merida-kicker text-uppercase fw-bold mb-1"
+               style="font-family: 'Barlow Condensed', sans-serif;
+                      font-style: italic;
+                      letter-spacing: 0.22em;
+                      font-size: clamp(1.15rem, 1.6vw, 1.4rem);
+                      color: #fde047;
+                      transform: skewX(-10deg);
+                      transform-origin: left center;
+                      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);">
+            BIENVENIDO A
+          </div>
+
+          <h1 class="text-uppercase mb-1 hero-merida-titulo merida-wordmark"
+              style="font-family: 'Orbitron', sans-serif;
+                     font-weight: 900;
+                     font-size: clamp(2.15rem, 3.7vw, 3.15rem);
+                     line-height: 1.04;
+                     letter-spacing: 0.04em;">
+            {{ titulo|upper }}
+          </h1>
+
+          <div class="merida-lema text-uppercase fw-bold mb-2"
+               style="font-family: 'Barlow Condensed', sans-serif;
+                      font-style: italic;
+                      letter-spacing: 0.14em;
+                      font-size: clamp(0.95rem, 1.3vw, 1.15rem);
+                      color: #bae6fd;
+                      transform: skewX(-8deg);
+                      transform-origin: left center;
+                      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);">
+            COMPRA TU BOLETO DE FORMA SEGURA
+          </div>
+        {% endwith %}
+
+        <p class="mb-0"
+           style="color: rgba(240, 249, 255, 0.94); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); font-size: 0.96rem; max-width: 44ch;">
+          {{ bienvenida_subtitulo|default:"Elige tu asiento, paga en línea y viaja con respaldo en taquilla." }}
+        </p>
+      </div>
+
+      <div class="col-md-7 col-lg-7 text-center mb-1 mb-md-0 hero-merida-bus-wrap">
+        <img src="{% static 'img/merida/bus.png' %}"
+             alt="Unidad C-031 {{ bienvenida_titulo|default:'EXPRESOS MÉRIDA C.A.' }}"
+             class="img-fluid hero-merida-bus mx-auto">
+      </div>
     </div>
+  </div>
 </div>
+
+<style>
+  .merida-wordmark {
+    display: inline-block;
+    transform: skewX(-10deg) scaleY(1.06);
+    transform-origin: left center;
+    color: #ffffff;
+    background: linear-gradient(180deg, #ffffff 0%, #bae6fd 58%, #38bdf8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: 1.6px #07255c;
+    paint-order: stroke fill;
+    filter:
+      drop-shadow(0 3px 0 #07255c)
+      drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
+  }
+  .hero-merida-bus-wrap {
+    position: relative;
+  }
+  .hero-merida-bus-wrap::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -6px;
+    width: 72%;
+    height: 22px;
+    transform: translateX(-50%);
+    background: radial-gradient(ellipse at center, rgba(2, 12, 34, 0.72) 0%, rgba(2, 12, 34, 0) 72%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .hero-merida-bus {
+    position: relative;
+    z-index: 1;
+    display: block;
+    max-height: 185px;
+    max-width: 100%;
+    filter: drop-shadow(0 14px 20px rgba(2, 12, 34, 0.55));
+    transition: transform 0.3s ease, filter 0.3s ease;
+  }
+  @media (min-width: 768px) {
+    .hero-merida-bus {
+      max-height: 274px;
+      max-width: 104%;
+      transform: translateX(18px);
+    }
+  }
+  @media (min-width: 992px) {
+    .hero-merida-bus {
+      max-height: 282px;
+      max-width: 106%;
+      transform: translateX(36px);
+    }
+    .hero-merida-bus:hover {
+      transform: translate(36px, -3px) scale(1.025);
+      filter: drop-shadow(0 18px 26px rgba(2, 12, 34, 0.62));
+    }
+  }
+  @media (max-width: 767px) {
+    .hero-merida {
+      min-height: auto;
+      padding-top: 12px;
+      padding-bottom: 56px !important;
+      border-radius: 0 0 18px 18px;
+    }
+    .hero-merida-logo {
+      max-height: 68px !important;
+    }
+    .merida-wordmark {
+      transform: skewX(-8deg) scaleY(1.05);
+      transform-origin: center;
+      font-size: 2.05rem !important;
+      -webkit-text-stroke: 1.4px #07255c;
+    }
+    .merida-kicker,
+    .merida-lema {
+      transform: skewX(-6deg) !important;
+      transform-origin: center !important;
+    }
+    .hero-merida p {
+      font-size: 0.92rem !important;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    .hero-merida-bus-wrap::after {
+      width: 82%;
+      height: 14px;
+      bottom: -4px;
+    }
+    .hero-merida-bus {
+      max-height: 185px !important;
+      max-width: 100% !important;
+      transform: none !important;
+      margin-top: 0.35rem;
+    }
+  }
+</style>
