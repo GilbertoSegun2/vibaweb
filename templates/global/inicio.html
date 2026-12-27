@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Inicio - {{ empresa_nombre|default:"Global Express" }}{% endblock %}
+
+{% block extra_css %}
+<style>
+  :root {
+    --gx-navy: #0b3b75;
+    --gx-blue: #135ca8;
+    --gx-orange: #f26419;
+    --gx-orange-dark: #d4520c;
+  }
+  /* Acentos de Global sobre componentes compartidos */
+  .search-pill:focus-within { box-shadow: 0 0 0 2px var(--gx-blue); }
+  .search-pill i { color: var(--gx-blue); }
+  .btn-buscar-omio {
+    background-color: var(--gx-orange);
+    box-shadow: 0 4px 10px rgba(242, 100, 25, 0.3);
+  }
+  .btn-buscar-omio:hover {
+    background-color: var(--gx-orange-dark);
+    box-shadow: 0 6px 15px rgba(242, 100, 25, 0.4);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+  {% include 'global/partials/_hero.html' %}
+  {% include 'core/partials/_buscador_inteligente.html' %}
+  {% include 'core/partials/_boton_login.html' %}
+  {% include 'core/partials/_pilares.html' %}
+{% endblock %}

@@ -1,0 +1,72 @@
+{% load static %}
+<div class="hero-empresa position-relative overflow-hidden text-white" style="
+    background:
+      linear-gradient(110deg, rgba(11, 59, 117, 0.92) 0%, rgba(19, 92, 168, 0.84) 55%, rgba(11, 59, 117, 0.72) 100%),
+      url('{% static 'img/global/fondo.png' %}') center / cover no-repeat;
+    min-height: 36vh;
+    display: flex;
+    align-items: center;
+    border-radius: 0 0 20px 20px;
+    padding-bottom: 52px;
+">
+  <div class="container position-relative z-1 py-3">
+    <div class="row align-items-center g-3">
+      <!-- Izquierda: Logo transparente (parámetro 150) + Título (160) + Subtítulo (161) -->
+      <div class="col-md-6 text-center text-md-start">
+        {% if navbar_icono and navbar_icono|slice:":3" != "bi-" %}
+          <img src="{% static 'img/iconos/' %}{{ navbar_icono }}"
+               alt="{{ bienvenida_titulo|default:'Global Express C.A.' }}"
+               class="mb-2 d-block mx-auto mx-md-0 hero-empresa-logo"
+               style="max-height: 95px; width: auto; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.35));">
+        {% endif %}
+
+        <h1 class="fw-bold mb-1 hero-empresa-titulo"
+            style="color: #ff9d66; text-shadow: 2px 2px 4px rgba(0,0,0,0.45); font-size: clamp(1.85rem, 3.2vw, 2.65rem); line-height: 1.08;">
+          {{ bienvenida_titulo|default:"Global Express C.A." }}
+        </h1>
+        <p class="mb-0" style="text-shadow: 1px 1px 3px rgba(0,0,0,0.45); font-size: 0.98rem;">
+          {{ bienvenida_subtitulo|default:"Elige tu asiento, paga en línea y viaja con respaldo en taquilla." }}
+        </p>
+      </div>
+
+      <!-- Derecha: Bus Grand Class visible en escritorio y escalado en móvil -->
+      <div class="col-md-6 text-center mb-1 mb-md-0">
+        <img src="{% static 'img/global/bus.png' %}"
+             alt="Unidad {{ bienvenida_titulo|default:'Global Express C.A.' }}"
+             class="img-fluid hero-empresa-bus"
+             style="max-height: 250px; filter: drop-shadow(8px 12px 20px rgba(0,0,0,0.55));">
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .hero-empresa-bus {
+    transition: transform 0.25s ease;
+  }
+  @media (min-width: 992px) {
+    .hero-empresa-bus:hover {
+      transform: scale(1.04);
+    }
+  }
+  @media (max-width: 767px) {
+    .hero-empresa {
+      min-height: auto;
+      padding-top: 10px;
+      padding-bottom: 54px !important;
+    }
+    .hero-empresa-logo {
+      max-height: 75px !important;
+    }
+    .hero-empresa-titulo {
+      font-size: 1.8rem !important;
+    }
+    .hero-empresa p {
+      font-size: 0.9rem !important;
+    }
+    .hero-empresa-bus {
+      max-height: 175px !important;
+      margin-top: 0.25rem;
+    }
+  }
+</style>
