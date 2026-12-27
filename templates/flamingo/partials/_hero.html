@@ -1,0 +1,167 @@
+{% load static %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,800&family=Orbitron:wght@800;900&display=swap" rel="stylesheet">
+
+<div class="hero-flamingo position-relative overflow-hidden text-white" style="
+    background:
+      radial-gradient(circle at 76% 38%, rgba(52, 211, 153, 0.24) 0%, rgba(52, 211, 153, 0) 46%),
+      linear-gradient(115deg, rgba(6, 40, 22, 0.95) 0%, rgba(16, 82, 43, 0.88) 52%, rgba(9, 49, 27, 0.82) 100%),
+      url('{% static 'img/flamingo/fondo.png' %}') center / cover no-repeat;
+    min-height: 38vh;
+    display: flex;
+    align-items: center;
+    border-radius: 0 0 22px 22px;
+    padding-bottom: 56px;
+    box-shadow: 0 14px 34px rgba(6, 40, 22, 0.28);
+">
+  <div class="container position-relative z-1 py-3 px-4 px-md-5">
+    <div class="row align-items-center justify-content-between g-3 g-lg-4">
+      <div class="col-md-5 col-lg-5 text-center text-md-start ps-md-3 ps-lg-4">
+        <div class="d-inline-flex align-items-center gap-2 px-3 py-1 mb-2 rounded-pill"
+             style="background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(167, 243, 208, 0.28); backdrop-filter: blur(6px); font-size: 0.78rem; letter-spacing: 0.03em; color: #ecfdf5;">
+          <span style="width: 7px; height: 7px; border-radius: 50%; background: #4ade80; display: inline-block;"></span>
+          Flota Panorámico DD · Viba-Web
+        </div>
+
+        {% if navbar_icono and navbar_icono|slice:":3" != "bi-" %}
+          <img src="{% static 'img/iconos/' %}{{ navbar_icono }}"
+               alt="{{ bienvenida_titulo|default:'EXPRESOS FLAMINGO C.A.' }}"
+               class="mb-2 d-block mx-auto mx-md-0 hero-flamingo-logo"
+               style="max-height: 82px; width: auto; object-fit: contain; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.42));">
+        {% endif %}
+
+        {% with titulo=bienvenida_titulo|default:"EXPRESOS FLAMINGO C.A." %}
+          <div class="flamingo-marca-kicker text-uppercase fw-bold mb-1"
+               style="font-family: 'Barlow Condensed', sans-serif;
+                      font-style: italic;
+                      letter-spacing: 0.24em;
+                      font-size: clamp(1.25rem, 1.8vw, 1.55rem);
+                      color: #dcfce7;
+                      transform: skewX(-12deg);
+                      transform-origin: left center;
+                      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);">
+            EXPRESOS
+          </div>
+
+          <h1 class="text-uppercase mb-1 hero-flamingo-titulo flamingo-wordmark"
+              style="font-family: 'Orbitron', sans-serif;
+                     font-weight: 900;
+                     font-size: clamp(2.45rem, 4.2vw, 3.65rem);
+                     line-height: 1.02;
+                     letter-spacing: 0.05em;">
+            {% if "FLAMINGO" in titulo|upper %}
+              FLAMINGO
+            {% else %}
+              {{ titulo|upper }}
+            {% endif %}
+          </h1>
+
+          <div class="flamingo-lema text-uppercase fw-bold mb-2"
+               style="font-family: 'Barlow Condensed', sans-serif;
+                      font-style: italic;
+                      letter-spacing: 0.18em;
+                      font-size: clamp(0.95rem, 1.35vw, 1.18rem);
+                      color: #a7f3d0;
+                      transform: skewX(-10deg);
+                      transform-origin: left center;
+                      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);">
+            EL PLACER DE VIAJAR
+          </div>
+        {% endwith %}
+
+        <p class="mb-0"
+           style="color: rgba(240, 253, 244, 0.94); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); font-size: 0.96rem; max-width: 44ch;">
+          {{ bienvenida_subtitulo|default:"Elige tu asiento, paga en línea y viaja con respaldo en taquilla." }}
+        </p>
+      </div>
+
+      <div class="col-md-7 col-lg-7 text-center mb-1 mb-md-0">
+        <img src="{% static 'img/flamingo/bus.png' %}"
+             alt="Unidad {{ bienvenida_titulo|default:'EXPRESOS FLAMINGO C.A.' }}"
+             class="img-fluid hero-flamingo-bus mx-auto">
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .flamingo-wordmark {
+    display: inline-block;
+    transform: skewX(-14deg) scaleY(1.14);
+    transform-origin: left center;
+    color: #dcfce7;
+    background: linear-gradient(180deg, #ffffff 0%, #86efac 52%, #22c55e 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: 2.2px #062816;
+    paint-order: stroke fill;
+    filter:
+      drop-shadow(0 4px 0 #062816)
+      drop-shadow(0 12px 20px rgba(0, 0, 0, 0.6));
+  }
+  .hero-flamingo-bus {
+    display: block;
+    max-height: 182px;
+    max-width: 100%;
+    filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.52));
+    transition: transform 0.3s ease, filter 0.3s ease;
+  }
+  @media (min-width: 768px) {
+    .hero-flamingo-bus {
+      max-height: 272px;
+      max-width: 104%;
+      transform: translateX(14px);
+    }
+  @media (min-width: 992px) {
+    .hero-flamingo-bus {
+      max-height: 282px;
+      max-width: 108%;
+      transform: translateX(80px);
+    }
+    .hero-flamingo-bus:hover {
+      transform: translate(80px, -3px) scale(1.03);
+      filter: drop-shadow(0 20px 28px rgba(0, 0, 0, 0.58));
+    }
+  }
+  @media (max-width: 767px) {
+    .hero-flamingo {
+      min-height: auto;
+      padding-top: 12px;
+      padding-bottom: 56px !important;
+      border-radius: 0 0 18px 18px;
+    }
+    .hero-flamingo-logo {
+      max-height: 68px !important;
+    }
+    .flamingo-wordmark {
+      transform: skewX(-10deg) scaleY(1.1);
+      transform-origin: center;
+      font-size: 2.35rem !important;
+      -webkit-text-stroke: 1.8px #062816;
+    }
+    .flamingo-marca-kicker,
+    .flamingo-lema {
+      transform: skewX(-8deg) !important;
+      transform-origin: center !important;
+    }
+    .flamingo-marca-kicker {
+      font-size: 1.15rem !important;
+    }
+    .flamingo-lema {
+      font-size: 0.92rem !important;
+    }
+    .hero-flamingo p {
+      font-size: 0.92rem !important;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    .hero-flamingo-bus {
+      max-height: 182px !important;
+      max-width: 100% !important;
+      transform: none !important;
+      margin-top: 0.35rem;
+    }
+  }
+</style>

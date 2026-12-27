@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ bienvenida_titulo|default:"Expresos Flamingo" }} — Viba-Web{% endblock %}
+
+{% block extra_css %}
+<style>
+  main.container {
+    max-width: 1180px;
+  }
+
+  /* Elevación sutil de la barra de búsqueda sobre el hero verde */
+  .flamingo-buscador-wrap .card,
+  .flamingo-buscador-wrap form {
+    box-shadow: 0 14px 32px rgba(6, 40, 22, 0.14);
+  }
+
+  /* Acentos de marca en modal PWA */
+  #modalInstalarPWA .modal-header {
+    border-bottom-color: rgba(22, 101, 52, 0.15);
+  }
+  #modalInstalarPWA .modal-footer .btn-primary {
+    background-color: #15803d;
+    border-color: #15803d;
+  }
+  #modalInstalarPWA .modal-footer .btn-primary:hover,
+  #modalInstalarPWA .modal-footer .btn-primary:focus {
+    background-color: #166534;
+    border-color: #166534;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+  {% include "flamingo/partials/_hero.html" %}
+
+  <section class="flamingo-buscador-wrap mt-n4 position-relative z-2">
+    {% include "core/partials/_buscador_inteligente.html" %}
+  </section>
+
+  <section class="mt-3 text-center">
+    {% include "core/partials/_boton_login.html" %}
+  </section>
+
+  <section class="mt-4">
+    {% include "core/partials/_pilares.html" %}
+  </section>
+{% endblock %}
