@@ -1,12 +1,10 @@
 {% load static %}
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,800&family=Orbitron:wght@800;900&display=swap" rel="stylesheet">
 
 <div class="hero-merida position-relative overflow-hidden text-white" style="
+    --merida-overlay: linear-gradient(115deg, rgba(4, 24, 66, 0.94) 0%, rgba(12, 58, 128, 0.86) 52%, rgba(7, 37, 92, 0.84) 100%);
     background:
       radial-gradient(circle at 78% 26%, rgba(250, 204, 21, 0.16) 0%, rgba(250, 204, 21, 0) 42%),
-      linear-gradient(115deg, rgba(4, 24, 66, 0.94) 0%, rgba(12, 58, 128, 0.86) 52%, rgba(7, 37, 92, 0.84) 100%),
+      var(--merida-overlay),
       url('{% static 'img/merida/fondo.png' %}') center / cover no-repeat;
     min-height: 38vh;
     display: flex;
@@ -27,6 +25,7 @@
         {% if navbar_icono and navbar_icono|slice:":3" != "bi-" %}
           <img src="{% static 'img/iconos/' %}{{ navbar_icono }}"
                alt="{{ bienvenida_titulo|default:'EXPRESOS MÉRIDA C.A.' }}"
+               decoding="async"
                class="mb-2 d-block mx-auto mx-md-0 hero-merida-logo"
                style="max-height: 82px; width: auto; object-fit: contain; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));">
         {% endif %}
@@ -73,7 +72,9 @@
       </div>
 
       <div class="col-md-7 col-lg-7 text-center mb-1 mb-md-0 hero-merida-bus-wrap">
-        <img src="{% static 'img/merida/bus.png' %}?v=19c4042"
+        <img src="{% static 'img/merida/bus.png' %}?v=19c4042-noshadow"
+             fetchpriority="high"
+             decoding="sync"
              alt="Unidad C-031 {{ bienvenida_titulo|default:'EXPRESOS MÉRIDA C.A.' }}"
              class="img-fluid hero-merida-bus mx-auto">
       </div>
@@ -100,26 +101,14 @@
   .hero-merida-bus-wrap {
     position: relative;
   }
-  .hero-merida-bus-wrap::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    bottom: -6px;
-    width: 72%;
-    height: 22px;
-    transform: translateX(-50%);
-    background: radial-gradient(ellipse at center, rgba(2, 12, 34, 0.72) 0%, rgba(2, 12, 34, 0) 72%);
-    pointer-events: none;
-    z-index: 0;
-  }
   .hero-merida-bus {
     position: relative;
     z-index: 1;
     display: block;
     max-height: 185px;
     max-width: 100%;
-    filter: drop-shadow(0 14px 20px rgba(2, 12, 34, 0.55));
-    transition: transform 0.3s ease, filter 0.3s ease;
+    filter: none;
+    transition: transform 0.3s ease;
   }
   @media (min-width: 768px) {
     .hero-merida-bus {
@@ -136,7 +125,17 @@
     }
     .hero-merida-bus:hover {
       transform: translate(36px, -3px) scale(1.025);
-      filter: drop-shadow(0 18px 26px rgba(2, 12, 34, 0.62));
+    }
+  }
+  @media (max-width: 991.98px) {
+    .hero-merida {
+      --merida-overlay: linear-gradient(180deg, rgba(4, 24, 66, 0.84) 0%, rgba(12, 58, 128, 0.42) 52%, rgba(4, 24, 66, 0.88) 100%);
+      background-position: 78% 38% !important;
+      background-size: cover !important;
+    }
+    .hero-merida-bus {
+      max-height: 235px;
+      width: auto;
     }
   }
   @media (max-width: 767px) {
@@ -145,6 +144,7 @@
       padding-top: 12px;
       padding-bottom: 56px !important;
       border-radius: 0 0 18px 18px;
+      background-position: 82% 45% !important;
     }
     .hero-merida-logo {
       max-height: 68px !important;
@@ -165,13 +165,8 @@
       margin-left: auto;
       margin-right: auto;
     }
-    .hero-merida-bus-wrap::after {
-      width: 82%;
-      height: 14px;
-      bottom: -4px;
-    }
     .hero-merida-bus {
-      max-height: 185px !important;
+      max-height: 195px !important;
       max-width: 100% !important;
       transform: none !important;
       margin-top: 0.35rem;

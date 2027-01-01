@@ -1,12 +1,11 @@
 {% load static %}
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,800&family=Orbitron:wght@800;900&display=swap" rel="stylesheet">
 
 <div class="hero-flamingo position-relative overflow-hidden text-white" style="
+    --flamingo-overlay: linear-gradient(115deg, rgba(6, 36, 20, 0.94) 0%, rgba(11, 59, 30, 0.86) 52%, rgba(22, 101, 52, 0.82) 100%);
     background:
       radial-gradient(circle at 76% 28%, rgba(74, 222, 128, 0.22) 0%, rgba(74, 222, 128, 0) 44%),
-      linear-gradient(115deg, rgba(6, 36, 20, 0.96) 0%, rgba(11, 59, 30, 0.92) 52%, rgba(22, 101, 52, 0.88) 100%);
+      var(--flamingo-overlay),
+      url('{% static 'img/flamingo/fondo.png' %}?v=flamingo-20270101') center / cover no-repeat;
     min-height: 38vh;
     display: flex;
     align-items: center;
@@ -26,6 +25,7 @@
         {% if navbar_icono and navbar_icono|slice:":3" != "bi-" %}
           <img src="{% static 'img/iconos/' %}{{ navbar_icono }}"
                alt="{{ bienvenida_titulo|default:'EXPRESOS FLAMINGO' }}"
+               decoding="async"
                class="mb-2 d-block mx-auto mx-md-0 hero-flamingo-logo"
                style="max-height: 82px; width: auto; object-fit: contain; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));">
         {% endif %}
@@ -72,7 +72,9 @@
       </div>
 
       <div class="col-md-7 col-lg-7 text-center mb-1 mb-md-0 hero-flamingo-bus-wrap">
-        <img src="{% static 'img/flamingo/bus.png' %}"
+        <img src="{% static 'img/flamingo/bus.png' %}?v=flamingo-20270101"
+             fetchpriority="high"
+             decoding="sync"
              alt="Unidad {{ bienvenida_titulo|default:'EXPRESOS FLAMINGO' }}"
              class="img-fluid hero-flamingo-bus mx-auto">
       </div>
@@ -99,26 +101,14 @@
   .hero-flamingo-bus-wrap {
     position: relative;
   }
-  .hero-flamingo-bus-wrap::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    bottom: -6px;
-    width: 74%;
-    height: 24px;
-    transform: translateX(-50%);
-    background: radial-gradient(ellipse at center, rgba(2, 18, 10, 0.72) 0%, rgba(2, 18, 10, 0) 72%);
-    pointer-events: none;
-    z-index: 0;
-  }
   .hero-flamingo-bus {
     position: relative;
     z-index: 1;
     display: block;
     max-height: 205px;
     max-width: 100%;
-    filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.55));
-    transition: transform 0.3s ease, filter 0.3s ease;
+    filter: none;
+    transition: transform 0.3s ease;
   }
   @media (min-width: 768px) {
     .hero-flamingo-bus {
@@ -135,7 +125,17 @@
     }
     .hero-flamingo-bus:hover {
       transform: translate(52px, -4px) scale(1.025);
-      filter: drop-shadow(0 20px 28px rgba(0, 0, 0, 0.62));
+    }
+  }
+  @media (max-width: 991.98px) {
+    .hero-flamingo {
+      --flamingo-overlay: linear-gradient(180deg, rgba(6, 36, 20, 0.86) 0%, rgba(22, 101, 52, 0.48) 52%, rgba(6, 36, 20, 0.90) 100%);
+      background-position: 76% 38% !important;
+      background-size: cover !important;
+    }
+    .hero-flamingo-bus {
+      max-height: 250px;
+      width: auto;
     }
   }
   @media (max-width: 767px) {
@@ -144,6 +144,7 @@
       padding-top: 12px;
       padding-bottom: 56px !important;
       border-radius: 0 0 18px 18px;
+      background-position: 80% 45% !important;
     }
     .hero-flamingo-logo {
       max-height: 68px !important;
@@ -163,11 +164,6 @@
       font-size: 0.92rem !important;
       margin-left: auto;
       margin-right: auto;
-    }
-    .hero-flamingo-bus-wrap::after {
-      width: 82%;
-      height: 14px;
-      bottom: -4px;
     }
     .hero-flamingo-bus {
       max-height: 205px !important;
