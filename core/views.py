@@ -6336,3 +6336,30 @@ def obtener_ordenes_tramo(viaje, origen_id, destino_id):
     except (ValueError, TypeError, AttributeError):
         pass
     return None, None
+
+
+import hmac
+import os
+from io import StringIO
+
+from django.core.management import call_command
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
+
+@csrf_exempt
+@require_POST
+def api_sync_bcv(request):
+    expected = os.environ.get("BCV_CRON_TOKEN", "")
+    received = request.headers.get("X-Cron-Token", "")
+
+    if not expected or not hmac.compare_digest(received, expected):
+        return JsonResponse({"ok": False, "error": "Unauthorized"}, status=401)
+
+    out = StringIO()
+    try:
+        call_command("sync_bcv_rate", stdout=out)
+        return JsonResponse({"ok": True, "detail": out.getvalue().strip()})
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)

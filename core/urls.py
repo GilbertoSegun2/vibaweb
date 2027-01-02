@@ -148,4 +148,9 @@ urlpatterns = [
     # BNC
     # ============================================================
     path('api/webhook/bnc/', views.webhook_bnc_notificacion, name='webhook_bnc'),
+    
+    # ============================================================
+    # Actualizacion automatica tasa BCV
+    # ============================================================
+    path("api/internal/sync-bcv/", views.api_sync_bcv, name="api_sync_bcv"),
 ]
