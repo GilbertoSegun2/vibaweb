@@ -13,8 +13,9 @@ from core.models import Parametro, TasaCambio
 
 
 def _build_ssl_context() -> ssl.SSLContext:
-    if os.environ.get("BCV_INSECURE_SSL") == "1":
-        ctx = ssl.create_default_context()
+    insecure = os.environ.get("BCV_INSECURE_SSL", "").strip().lower() in ("1", "true", "yes")
+    if insecure:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
         return ctx
