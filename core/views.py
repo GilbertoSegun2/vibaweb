@@ -6340,6 +6340,8 @@ def obtener_ordenes_tramo(viaje, origen_id, destino_id):
 
 import hmac
 import os
+import sys
+import traceback
 from io import StringIO
 
 from django.core.management import call_command
@@ -6358,8 +6360,22 @@ def api_sync_bcv(request):
         return JsonResponse({"ok": False, "error": "Unauthorized"}, status=401)
 
     out = StringIO()
+    err = StringIO()
     try:
-        call_command("sync_bcv_rate", stdout=out)
-        return JsonResponse({"ok": True, "detail": out.getvalue().strip()})
-    except Exception as exc:
-        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+        call_command("sync_bcv_rate", stdout=out, stderr=err)
+        return JsonResponse({
+            "ok": True,
+            "detail": out.getvalue().strip(),
+            "stderr": err.getvalue().strip(),
+        })
+    except BaseException as exc:
+        tb = traceback.format_exc()
+        print(tb, file=sys.stderr, flush=True)
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": f"{type(exc).__name__}: {exc}",
+                "stderr": err.getvalue().strip(),
+            },
+            status=500,
+        )
